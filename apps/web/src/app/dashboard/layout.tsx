@@ -1,8 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { logoutMerchant } from '@/services/onboarding';
+import { useCorrections } from '@/services/dashboard/hook';
 
 export default function DashboardLayout({
   children,
@@ -10,6 +12,70 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
+
+  const [userInfo, setUserInfo] = useState<{ name: string; role: string; email: string } | null>(null);
+  const [merchantInfo, setMerchantInfo] = useState<{ name: string; corridor?: string } | null>(null);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const menuRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const { data: corrections } = useCorrections({ status: 'PENDING_REVIEW' });
+  const pendingCount = corrections?.length || 0;
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const token = localStorage.getItem('lm_token');
+      if (!token) {
+        router.replace('/login?redirect=' + encodeURIComponent(pathname));
+        return;
+      }
+      try {
+        const storedUser = localStorage.getItem('lm_user');
+        if (storedUser) {
+          setUserInfo(JSON.parse(storedUser));
+        }
+        const storedMerchant = localStorage.getItem('lm_merchant');
+        if (storedMerchant) {
+          setMerchantInfo(JSON.parse(storedMerchant));
+        }
+      } catch (err) {
+        console.error('Failed to parse cached user data', err);
+      }
+    }
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setIsMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  const handleLogout = async () => {
+    try {
+      await logoutMerchant();
+    } catch (e) {
+      console.warn('Logout API error:', e);
+    } finally {
+      setIsMenuOpen(false);
+      router.push('/login');
+    }
+  };
 
   const isNavActive = (href: string) => {
     if (href === '/dashboard') {
@@ -129,7 +195,12 @@ export default function DashboardLayout({
                     <span className="material-symbols-outlined text-[18px]">edit_location</span>
                     <span>Correction Loop</span>
                   </div>
-                  <span className="w-1.5 h-1.5 rounded-full bg-error" title="1 Flag"></span>
+                  {pendingCount > 0 && (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-error"
+                      title={`${pendingCount} Pending Flag${pendingCount > 1 ? 's' : ''}`}
+                    ></span>
+                  )}
                 </Link>
 
                 <Link
@@ -194,13 +265,10 @@ export default function DashboardLayout({
           </div>
         </div>
 
-        {/* Sidebar Footer — Minimal Single-Line Node Telemetry */}
-        <div className="px-4 py-2.5 border-t border-outline-variant/30 flex items-center justify-between text-on-surface-variant">
-          <div className="flex items-center gap-2 text-[11px] font-mono-sm">
-            <span className="w-1.5 h-1.5 rounded-full bg-tertiary"></span>
-            <span>lag-edge-01</span>
-          </div>
-          <span className="text-[10px] font-mono-sm text-on-surface-variant/60">v1.1</span>
+        {/* Sidebar Footer */}
+        <div className="px-4 py-2.5 border-t border-outline-variant/30 flex items-center justify-between text-on-surface-variant/60 text-[11px]">
+          <span>Landmaka</span>
+          <span className="font-mono-sm text-[10px]">v1.0</span>
         </div>
       </aside>
 
@@ -212,16 +280,29 @@ export default function DashboardLayout({
           <div className="flex items-center gap-3 shrink-0">
             <div className="flex items-center gap-1.5 px-3 py-1 bg-surface-container-low border border-outline-variant/30 rounded-lg">
               <span className="material-symbols-outlined text-[16px] text-primary">location_on</span>
-              <span className="font-body-sm font-medium text-on-surface">Lagos Hub (LOS)</span>
+              <span className="font-body-sm font-medium text-on-surface">
+                {merchantInfo?.corridor ? `${merchantInfo.corridor} Hub` : 'Lagos Metro Hub'}
+              </span>
               <span className="w-1.5 h-1.5 rounded-full bg-tertiary ml-1" title="Operational"></span>
             </div>
           </div>
 
           {/* Center: Clean Search Bar with ⌘K */}
-          <div className="flex-1 max-w-md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (searchQuery.trim()) {
+                router.push(`/dashboard/locations?search=${encodeURIComponent(searchQuery.trim())}`);
+              }
+            }}
+            className="flex-1 max-w-md"
+          >
             <div className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/30 text-on-surface-variant focus-within:border-primary focus-within:bg-surface-container-lowest transition-colors">
               <span className="material-symbols-outlined text-[16px]">search</span>
               <input
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
                 className="bg-transparent w-full text-on-surface font-body-sm placeholder:text-on-surface-variant focus:outline-none"
                 placeholder="Search packages, landmarks, gates, or geohashes..."
                 type="text"
@@ -230,7 +311,7 @@ export default function DashboardLayout({
                 ⌘K
               </kbd>
             </div>
-          </div>
+          </form>
 
           {/* Right: Clean Status and Profile */}
           <div className="flex items-center gap-4 shrink-0">
@@ -239,29 +320,87 @@ export default function DashboardLayout({
               <span>Operational</span>
             </div>
 
-            <Link
-              href="/admin"
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200 transition-colors"
-              title="Switch to Superadmin Mission Control"
-            >
-              <span className="material-symbols-outlined text-[15px]">shield_person</span>
-              <span>Admin Console</span>
-            </Link>
-
-            <div className="h-4 w-px bg-outline-variant/60"></div>
-
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-on-primary">
-                <span className="material-symbols-outlined text-[18px]">person</span>
-              </div>
-              <div className="flex flex-col text-left">
-                <span className="font-body-sm text-[12px] font-medium text-on-surface leading-tight">
-                  Sanusi Azeem
+            {/* User Profile & Session Dropdown */}
+            <div className="relative" ref={menuRef}>
+              <button
+                type="button"
+                onClick={() => setIsMenuOpen(!isMenuOpen)}
+                className="flex items-center gap-2 p-1 rounded-lg hover:bg-surface-container-low transition-colors text-left select-none cursor-pointer focus:outline-none"
+                title="Account options and sign out"
+              >
+                <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-on-primary font-medium text-xs shadow-xs">
+                  {userInfo?.name ? userInfo.name.charAt(0).toUpperCase() : (
+                    <span className="material-symbols-outlined text-[18px]">person</span>
+                  )}
+                </div>
+                <div className="flex flex-col text-left hidden sm:flex">
+                  <span className="font-body-sm text-[12px] font-medium text-on-surface leading-tight">
+                    {userInfo?.name || 'Operations Lead'}
+                  </span>
+                  <span className="font-mono-sm text-[10px] text-on-surface-variant leading-tight">
+                    {userInfo?.role || merchantInfo?.name || 'Lead Dispatch'}
+                  </span>
+                </div>
+                <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
+                  {isMenuOpen ? 'arrow_drop_up' : 'arrow_drop_down'}
                 </span>
-                <span className="font-mono-sm text-[10px] text-on-surface-variant leading-tight">
-                  Lead Dispatch
-                </span>
-              </div>
+              </button>
+
+              {/* Dropdown Menu */}
+              {isMenuOpen && (
+                <div className="absolute right-0 mt-2 w-64 rounded-xl bg-surface-container-lowest border border-outline-variant/40 shadow-xl py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="px-3.5 py-2 border-b border-outline-variant/20">
+                    <p className="text-xs font-semibold text-on-surface">
+                      {userInfo?.name || 'Operations Lead'}
+                    </p>
+                    <p className="text-[11px] font-mono-sm text-on-surface-variant truncate">
+                      {userInfo?.email || 'operations@landmaka.com'}
+                    </p>
+                    {merchantInfo?.name && (
+                      <p className="text-[10px] text-primary font-medium mt-1 inline-flex items-center gap-1 bg-primary/10 px-2 py-0.5 rounded">
+                        <span className="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                        <span>{merchantInfo.name}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="py-1">
+                    <Link
+                      href="/login"
+                      onClick={() => setIsMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs text-on-surface hover:bg-surface-container-low transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
+                        switch_account
+                      </span>
+                      <span>Switch Account / Sign In</span>
+                    </Link>
+                    <Link
+                      href="/onboarding"
+                      onClick={() => setIsMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs text-on-surface hover:bg-surface-container-low transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
+                        domain_add
+                      </span>
+                      <span>Onboard New Partner</span>
+                    </Link>
+                  </div>
+
+                  <div className="border-t border-outline-variant/20 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="flex items-center gap-2.5 w-full text-left px-3.5 py-2 text-xs text-error hover:bg-error-container/30 transition-colors cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-error">
+                        logout
+                      </span>
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </header>

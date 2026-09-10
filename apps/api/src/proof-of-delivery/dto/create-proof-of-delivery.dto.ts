@@ -1,11 +1,17 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
 import {
+  IsInt,
+  IsLatitude,
+  IsLongitude,
   IsNotEmpty,
-  IsNumber,
   IsOptional,
   IsString,
-  Min,
+  IsUrl,
+  Matches,
   Max,
+  MaxLength,
+  Min,
 } from 'class-validator';
 
 export class CreateProofOfDeliveryDto {
@@ -14,7 +20,9 @@ export class CreateProofOfDeliveryDto {
     example: 'KWK-LOS-9922',
   })
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Tracking reference is required.' })
+  @MaxLength(64)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   trackingReference: string;
 
   @ApiProperty({
@@ -22,7 +30,9 @@ export class CreateProofOfDeliveryDto {
     example: 'Chinedu Okafor',
   })
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Recipient name is required.' })
+  @MaxLength(120)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   recipientName: string;
 
   @ApiProperty({
@@ -30,7 +40,9 @@ export class CreateProofOfDeliveryDto {
     example: 'Opposite TotalEnergies, Admiralty Way, Lekki Phase 1',
   })
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Landmark is required.' })
+  @MaxLength(255)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   landmarkText: string;
 
   @ApiPropertyOptional({
@@ -39,24 +51,24 @@ export class CreateProofOfDeliveryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(500)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   gateDescription?: string;
 
   @ApiProperty({
     description: 'Drop-off GPS latitude coordinate',
     example: 6.4474,
   })
-  @IsNumber()
-  @Min(-90)
-  @Max(90)
+  @Type(() => Number)
+  @IsLatitude({ message: 'Latitude must be between -90 and 90.' })
   latitude: number;
 
   @ApiProperty({
     description: 'Drop-off GPS longitude coordinate',
     example: 3.4731,
   })
-  @IsNumber()
-  @Min(-180)
-  @Max(180)
+  @Type(() => Number)
+  @IsLongitude({ message: 'Longitude must be between -180 and 180.' })
   longitude: number;
 
   @ApiPropertyOptional({
@@ -65,6 +77,7 @@ export class CreateProofOfDeliveryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(120)
   geotag?: string;
 
   @ApiPropertyOptional({
@@ -73,6 +86,8 @@ export class CreateProofOfDeliveryDto {
   })
   @IsOptional()
   @IsString()
+  @Matches(/^\d{4,8}$/, { message: 'OTP must be 4–8 digits.' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   otpCode?: string;
 
   @ApiPropertyOptional({
@@ -81,8 +96,10 @@ export class CreateProofOfDeliveryDto {
     default: 0,
   })
   @IsOptional()
-  @IsNumber()
+  @Type(() => Number)
+  @IsInt()
   @Min(0)
+  @Max(50)
   callAttempts?: number;
 
   @ApiPropertyOptional({
@@ -90,7 +107,8 @@ export class CreateProofOfDeliveryDto {
     example: 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=400',
   })
   @IsOptional()
-  @IsString()
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true }, { message: 'Photo must be a valid http(s) URL.' })
+  @MaxLength(2048)
   podPhotoUrl?: string;
 
   @ApiPropertyOptional({
@@ -99,6 +117,8 @@ export class CreateProofOfDeliveryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(120)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   riderName?: string;
 
   @ApiPropertyOptional({
@@ -107,5 +127,7 @@ export class CreateProofOfDeliveryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(120)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   riderVehicle?: string;
 }

@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 
 export class QueryCorrectionsDto {
   @ApiPropertyOptional({ default: 20 })
@@ -8,6 +8,7 @@ export class QueryCorrectionsDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(100, { message: 'Limit must be at most 100.' })
   limit?: number = 20;
 
   @ApiPropertyOptional({ default: 0 })
@@ -22,7 +23,9 @@ export class QueryCorrectionsDto {
     enum: ['PENDING_REVIEW', 'ACCEPTED', 'REJECTED'],
   })
   @IsOptional()
-  @IsString()
+  @IsIn(['PENDING_REVIEW', 'ACCEPTED', 'REJECTED'], {
+    message: 'Status must be PENDING_REVIEW, ACCEPTED, or REJECTED.',
+  })
   status?: string;
 
   @ApiPropertyOptional({
@@ -30,6 +33,8 @@ export class QueryCorrectionsDto {
     enum: ['GATE_CONFLICT', 'PIN_DRIFT_ALERT', 'CONFIRMATION'],
   })
   @IsOptional()
-  @IsString()
+  @IsIn(['GATE_CONFLICT', 'PIN_DRIFT_ALERT', 'CONFIRMATION'], {
+    message: 'Type must be GATE_CONFLICT, PIN_DRIFT_ALERT, or CONFIRMATION.',
+  })
   type?: string;
 }

@@ -25,7 +25,7 @@ export class CorrectionsService {
     let status = 'PENDING_REVIEW';
 
     if (!type) {
-      if (pinDriftMeters > 200) {
+      if ((pinDriftMeters ?? 0) > 200) {
         type = 'PIN_DRIFT_ALERT';
       } else if (
         originalGate &&
@@ -37,6 +37,8 @@ export class CorrectionsService {
         type = 'CONFIRMATION';
         status = 'ACCEPTED';
       }
+    } else if (type === 'CONFIRMATION') {
+      status = 'ACCEPTED';
     }
 
     const correction = await this.prisma.correction.create({
@@ -47,9 +49,9 @@ export class CorrectionsService {
         landmarkText: landmarkText.trim(),
         originalGate: originalGate?.trim() || null,
         reportedGate: reportedGate.trim(),
-        pinDriftMeters,
+        pinDriftMeters: pinDriftMeters ?? 0,
         riderName: riderName.trim(),
-        riderConfidence,
+        riderConfidence: riderConfidence ?? 80,
         type,
         status,
       },

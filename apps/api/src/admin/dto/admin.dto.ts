@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsEnum,
   IsInt,
   IsNotEmpty,
@@ -44,6 +45,11 @@ export class CreateBusinessDto {
   @IsString()
   @IsOptional()
   corridor?: string;
+
+  @ApiPropertyOptional({ example: 50000, default: 0 })
+  @IsNumber()
+  @IsOptional()
+  initialBalanceNgn?: number;
 }
 
 export class UpdateBusinessStatusDto {
@@ -215,4 +221,15 @@ export class CreateAuditLogDto {
   @IsEnum(['INFO', 'WARN', 'CRITICAL'])
   @IsOptional()
   level?: 'INFO' | 'WARN' | 'CRITICAL' = 'INFO';
+}
+
+export class SetLockdownDto {
+  @ApiProperty({ example: true, description: 'True to activate emergency lockdown, false to deactivate' })
+  @IsBoolean()
+  active!: boolean;
+
+  @ApiPropertyOptional({ example: 'DDoS mitigation in progress' })
+  @IsString()
+  @IsOptional()
+  reason?: string;
 }

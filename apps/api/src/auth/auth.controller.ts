@@ -92,7 +92,7 @@ export class AuthController {
       status: 'ok',
       message: 'Landmaka Delivery Infrastructure API is live and operational.',
       timestamp: Date.now(),
-      cluster: 'af-south-1',
+      cluster: process.env.CLUSTER_ID || 'af-south-1',
     };
   }
 

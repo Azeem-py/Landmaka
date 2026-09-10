@@ -1,285 +1,118 @@
 'use client';
 
-import React, { useState } from 'react';
-import { INITIAL_DELIVERIES, type DeliveryRecord } from '@/lib/dashboard-data';
+import React, { useMemo, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
 import ImageCapturePicker from '@/components/ImageCapturePicker';
-import { useDeliveries, useRecordDeliveryOutcome } from '@/services/dashboard/hook';
-
-const DEFAULT_POD_RECORDS: DeliveryRecord[] = [
-  {
-    id: 'DLV-10295',
-    trackingReference: 'KWK-LOS-9922',
-    recipientName: 'Chinedu Okafor',
-    landmarkText: 'Opposite TotalEnergies, Admiralty Way, Lekki Phase 1',
-    gateDescription: 'Black security gate with intercom buzzer',
-    latitude: 6.4474,
-    longitude: 3.4731,
-    riderName: 'Emeka Nwosu',
-    riderVehicle: 'TVS Neo XR',
-    status: 'DELIVERED',
-    confidenceScore: 98,
-    statusCategory: 'TRUSTED',
-    timeAgo: '24m ago',
-    callAttempts: 1,
-    podGeotag: '6.4474° N, 3.4731° E',
-    otpVerified: true,
-    podPhotoUrl: 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=400',
-  },
-  {
-    id: 'DLV-10298',
-    trackingReference: 'KWK-LOS-9925',
-    recipientName: 'Kemi Adeyemi',
-    landmarkText: 'Plot 14, Victoria Island Extension (Glass Building)',
-    gateDescription: 'Underground parking security boom barrier',
-    latitude: 6.4281,
-    longitude: 3.4219,
-    riderName: 'Musa Ibrahim',
-    riderVehicle: 'Honda Ace 125',
-    status: 'DELIVERED',
-    confidenceScore: 88,
-    statusCategory: 'TRUSTED',
-    timeAgo: '1h 04m ago',
-    callAttempts: 0,
-    podGeotag: '6.4281° N, 3.4219° E',
-    otpVerified: true,
-    podPhotoUrl: 'https://images.unsplash.com/photo-1549465220-1a8b9238cd48?w=400',
-  },
-  {
-    id: 'DLV-10301',
-    trackingReference: 'KWK-LOS-9930',
-    recipientName: 'Babatunde Fashola',
-    landmarkText: 'Bourdillon Road, Opposite Palmview, Ikoyi',
-    gateDescription: 'Tall perimeter wall, buzzer on security pillar',
-    latitude: 6.4529,
-    longitude: 3.4354,
-    riderName: 'Tunde Adeleke',
-    riderVehicle: 'Bajaj Boxer BM',
-    status: 'DELIVERED',
-    confidenceScore: 95,
-    statusCategory: 'TRUSTED',
-    timeAgo: '1h 45m ago',
-    callAttempts: 0,
-    podGeotag: '6.4529° N, 3.4354° E',
-    otpVerified: true,
-    podPhotoUrl: 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=400',
-  },
-  {
-    id: 'DLV-10302',
-    trackingReference: 'KWK-LOS-9931',
-    recipientName: 'Amaka Eze',
-    landmarkText: 'Isaac John St, Behind Zenith Bank, Ikeja GRA',
-    gateDescription: 'Black sliding gate with security post',
-    latitude: 6.5923,
-    longitude: 3.3562,
-    riderName: 'Sunday Oladipo',
-    riderVehicle: 'Suzuki AX100',
-    status: 'DELIVERED',
-    confidenceScore: 92,
-    statusCategory: 'TRUSTED',
-    timeAgo: '2h 10m ago',
-    callAttempts: 1,
-    podGeotag: '6.5923° N, 3.3562° E',
-    otpVerified: false,
-    podPhotoUrl: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=400',
-  },
-  {
-    id: 'DLV-10303',
-    trackingReference: 'KWK-LOS-9932',
-    recipientName: 'Damilola Adeleke',
-    landmarkText: 'Commercial Ave, Near Yaba Tech Gate 2, Yaba',
-    gateDescription: 'Grey gate next to the cybercafe shop',
-    latitude: 6.5186,
-    longitude: 3.3745,
-    riderName: 'Babatunde Alabi',
-    riderVehicle: 'Bajaj Boxer BM',
-    status: 'DELIVERED',
-    confidenceScore: 96,
-    statusCategory: 'TRUSTED',
-    timeAgo: '2h 40m ago',
-    callAttempts: 0,
-    podGeotag: '6.5186° N, 3.3745° E',
-    otpVerified: true,
-    podPhotoUrl: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?w=400',
-  },
-  {
-    id: 'DLV-10304',
-    trackingReference: 'KWK-LOS-9933',
-    recipientName: 'Mohammed Al-Hassan',
-    landmarkText: 'Adeniran Ogunsanya St, Near Mall, Surulere',
-    gateDescription: 'Brown double swing gate, compound access',
-    latitude: 6.4981,
-    longitude: 3.3524,
-    riderName: 'Musa Ibrahim',
-    riderVehicle: 'Honda Ace 125',
-    status: 'DELIVERED',
-    confidenceScore: 99,
-    statusCategory: 'TRUSTED',
-    timeAgo: '3h 15m ago',
-    callAttempts: 0,
-    podGeotag: '6.4981° N, 3.3524° E',
-    otpVerified: true,
-    podPhotoUrl: 'https://images.unsplash.com/photo-1570129477492-45c003edd2be?w=400',
-  },
-  {
-    id: 'DLV-10305',
-    trackingReference: 'KWK-LOS-9934',
-    recipientName: 'Blessing Okon',
-    landmarkText: 'Maryland Crescent, Behind Maryland Mall',
-    gateDescription: 'Security barrier estate gate',
-    latitude: 6.5714,
-    longitude: 3.3688,
-    riderName: 'Emeka Nwosu',
-    riderVehicle: 'TVS Neo XR',
-    status: 'DELIVERED',
-    confidenceScore: 89,
-    statusCategory: 'TRUSTED',
-    timeAgo: '3h 50m ago',
-    callAttempts: 2,
-    podGeotag: '6.5714° N, 3.3688° E',
-    otpVerified: false,
-    podPhotoUrl: 'https://images.unsplash.com/photo-1598256989800-fe5f95da9787?w=400',
-  },
-  {
-    id: 'DLV-10306',
-    trackingReference: 'KWK-LOS-9935',
-    recipientName: 'Segun Arinze',
-    landmarkText: 'Lekki Expressway, Near Chevron Roundabout, Ajah',
-    gateDescription: 'Green perimeter gate, unit 4B inside',
-    latitude: 6.4385,
-    longitude: 3.5358,
-    riderName: 'Sunday Oladipo',
-    riderVehicle: 'Suzuki AX100',
-    status: 'DELIVERED',
-    confidenceScore: 97,
-    statusCategory: 'TRUSTED',
-    timeAgo: '4h 10m ago',
-    callAttempts: 0,
-    podGeotag: '6.4385° N, 3.5358° E',
-    otpVerified: true,
-    podPhotoUrl: 'https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?w=400',
-  },
-];
+import { useCreateProofDelivery, useProofDeliveries } from '@/services/dashboard/hook';
+import type { ProofOfDeliveryItem } from '@/services/dashboard/type';
+import { proofOfDeliveryFormSchema, splitPhotoValue, zodResolverFor, type ProofOfDeliveryFormValues } from '@/services/dashboard/schemas';
+import { Spinner } from '@/components/ui/Spinner';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { ErrorAlert } from '@/components/ui/ErrorAlert';
+import { FormField } from '@/components/ui/FormField';
 
 export default function ProofOfDeliveryPage() {
-  const { data: serverDeliveries } = useDeliveries();
-  const recordOutcomeMutation = useRecordDeliveryOutcome();
-
-  const [localRecords, setLocalRecords] = useState<DeliveryRecord[]>([]);
-
-  const records: DeliveryRecord[] = React.useMemo(() => {
-    if (serverDeliveries && serverDeliveries.length > 0) {
-      const serverMapped: DeliveryRecord[] = serverDeliveries
-        .filter((d) => d.status === 'DELIVERED')
-        .map((d, idx) => ({
-          id: d.id,
-          trackingReference: d.trackingReference || d.externalOrderId || `KWK-LOS-${9920 + idx}`,
-          recipientName: d.recipientName || 'Recipient',
-          landmarkText: d.landmarkText || 'Lekki Phase 1 Corridor',
-          gateDescription: d.gateDescription || 'Verified perimeter gate',
-          latitude: 6.4474,
-          longitude: 3.4731,
-          riderName: d.riderName || 'Emeka Nwosu',
-          riderVehicle: d.riderVehicle || 'TVS Neo XR',
-          status: 'DELIVERED',
-          confidenceScore: d.confidenceScore || 95,
-          statusCategory: 'TRUSTED',
-          timeAgo: d.timeAgo || new Date(d.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          callAttempts: d.riderCallsCount || 0,
-          podGeotag: d.podGeotag || '6.4474° N, 3.4731° E',
-          otpVerified: d.otpVerified ?? true,
-          podPhotoUrl: d.podPhotoUrl || 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=400',
-        }));
-      return [...localRecords, ...serverMapped];
-    }
-    return [...localRecords, ...DEFAULT_POD_RECORDS];
-  }, [serverDeliveries, localRecords]);
-
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<'ALL' | 'OTP' | 'FLAGGED'>('ALL');
   const [cardWidthMode, setCardWidthMode] = useState<'slim' | 'compact'>('slim');
+  const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
+
+  const { data: serverRecords, isLoading, isError, error, refetch } = useProofDeliveries(
+    filterType === 'ALL' ? undefined : { filterType },
+  );
+  const createMutation = useCreateProofDelivery();
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [trackingRef, setTrackingRef] = useState('KWK-LOS-9988');
-  const [recipient, setRecipient] = useState('Aisha Mohammed');
-  const [landmark, setLandmark] = useState('Admiralty Way, Lekki Phase 1');
-  const [gateDesc, setGateDesc] = useState('Black security gate with intercom buzzer');
-  const [geotag, setGeotag] = useState('6.4474° N, 3.4731° E');
-  const [otpCode, setOtpCode] = useState('7712');
-  const [callCount, setCallCount] = useState(0);
-  const [photoUrl, setPhotoUrl] = useState('https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=400');
+  const [photoUrl, setPhotoUrl] = useState('');
   const [isLocating, setIsLocating] = useState(false);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // Dispute Dossier Inspection Modal
-  const [activeDossierItem, setActiveDossierItem] = useState<DeliveryRecord | null>(null);
+  const [activeDossierItem, setActiveDossierItem] = useState<ProofOfDeliveryItem | null>(null);
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setValue,
+    formState: { errors },
+  } = useForm<ProofOfDeliveryFormValues>({ resolver: zodResolverFor(proofOfDeliveryFormSchema) });
+
+  const records: ProofOfDeliveryItem[] = useMemo(() => serverRecords ?? [], [serverRecords]);
+
+  const filteredRecords = records.filter((r) => {
+    if (!searchTerm) return true;
+    const q = searchTerm.toLowerCase();
+    return (
+      r.trackingReference.toLowerCase().includes(q) ||
+      r.recipientName.toLowerCase().includes(q) ||
+      r.landmarkText.toLowerCase().includes(q) ||
+      (r.riderName || '').toLowerCase().includes(q)
+    );
+  });
+
+  const totalProofs = records.length;
+  const otpCount = records.filter((r) => r.otpVerified).length;
+  const otpRate = totalProofs > 0 ? Math.round((otpCount / totalProofs) * 1000) / 10 : 0;
+  const photoCount = records.filter((r) => r.podPhotoUrl).length;
+  const totalCalls = records.reduce((sum, r) => sum + (r.callAttempts || 0), 0);
 
   // Auto-detect GPS Coordinates from Device
   const handleDetectGps = () => {
     if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
+      toast.error('Geolocation is not supported by your browser.');
       return;
     }
     setIsLocating(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const lat = pos.coords.latitude.toFixed(4);
-        const lng = pos.coords.longitude.toFixed(4);
-        setGeotag(`${lat}° N, ${lng}° E`);
+        setValue('latitude', Number(pos.coords.latitude.toFixed(4)), { shouldValidate: true });
+        setValue('longitude', Number(pos.coords.longitude.toFixed(4)), { shouldValidate: true });
+        setValue('geotag', `${pos.coords.latitude.toFixed(4)}° N, ${pos.coords.longitude.toFixed(4)}° E`);
         setIsLocating(false);
+        toast.success('GPS coordinates captured from device.');
       },
-      (err) => {
-        console.warn('GPS lookup error', err);
+      () => {
         setIsLocating(false);
-        alert('Could not determine GPS coordinates. Please ensure location permissions are enabled.');
+        toast.error('Could not determine GPS coordinates. Please ensure location permissions are enabled.');
       },
-      { enableHighAccuracy: true, timeout: 8000 }
+      { enableHighAccuracy: true, timeout: 8000 },
     );
   };
 
-  const handleLogPod = (e: React.FormEvent) => {
-    e.preventDefault();
-    const newRecord: DeliveryRecord = {
-      id: `DLV-${Math.floor(10400 + Math.random() * 500)}`,
-      trackingReference: trackingRef,
-      recipientName: recipient,
-      landmarkText: landmark,
-      gateDescription: gateDesc,
-      latitude: parseFloat(geotag.split(',')[0]) || 6.4474,
-      longitude: parseFloat(geotag.split(',')[1]) || 3.4731,
-      riderName: 'Musa Ibrahim (Kwik Fleet)',
-      riderVehicle: 'Honda Ace 125',
-      status: 'DELIVERED',
-      confidenceScore: 98,
-      statusCategory: 'TRUSTED',
-      timeAgo: 'Just now',
-      callAttempts: callCount,
-      podGeotag: geotag,
-      otpVerified: Boolean(otpCode && otpCode.length >= 4),
-      podPhotoUrl: photoUrl || undefined,
-    };
-
-    setLocalRecords((prev) => [newRecord, ...prev]);
-    setSuccessMsg(`Proof of delivery recorded! Tamper-proof certificate generated.`);
-    setTimeout(() => {
-      setIsModalOpen(false);
-      setSuccessMsg(null);
-    }, 1200);
+  const handleLogPod = (values: ProofOfDeliveryFormValues) => {
+    const { hosted, isLocalOnly } = splitPhotoValue(photoUrl);
+    if (isLocalOnly) {
+      toast.info('Device photo is stored locally only — hosted photo storage is coming soon. Saving without it.');
+    }
+    createMutation.mutate(
+      {
+        trackingReference: values.trackingReference.trim(),
+        recipientName: values.recipientName.trim(),
+        landmarkText: values.landmarkText.trim(),
+        latitude: values.latitude,
+        longitude: values.longitude,
+        gateDescription: values.gateDescription?.trim() || undefined,
+        geotag: values.geotag?.trim() || undefined,
+        podPhotoUrl: values.podPhotoUrl?.trim() || hosted || undefined,
+        riderName: values.riderName?.trim() || undefined,
+        riderVehicle: values.riderVehicle?.trim() || undefined,
+        callAttempts: values.callAttempts ?? 0,
+        otpCode: values.otpCode?.trim() || undefined,
+      },
+      {
+        onSuccess: (res) => {
+          toast.success(`Proof of delivery recorded! Certificate ${res.certificate.verificationHash}.`);
+          reset();
+          setPhotoUrl('');
+          setIsModalOpen(false);
+        },
+        onError: (e) => toast.error(e.message),
+      },
+    );
   };
-
-  const filteredRecords = records.filter((r) => {
-    const matchesSearch =
-      r.trackingReference.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      r.recipientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      r.landmarkText.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      r.riderName.toLowerCase().includes(searchTerm.toLowerCase());
-
-    if (filterType === 'OTP') return matchesSearch && r.otpVerified;
-    if (filterType === 'FLAGGED') return matchesSearch && r.statusCategory === 'FLAGGED';
-    return matchesSearch;
-  });
-
-  const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
 
   return (
     <div className="p-space-lg space-y-space-md">
@@ -308,38 +141,46 @@ export default function ProofOfDeliveryPage() {
         </button>
       </div>
 
+      {isError ? (
+        <ErrorAlert
+          title="Could not load proof records"
+          message={error?.message || 'Failed to load proof of delivery records.'}
+          onRetry={() => refetch()}
+        />
+      ) : null}
+
       {/* Proof Health KPIs - Compact Single-Row Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="px-4 py-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant/30 shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[10px] font-medium uppercase font-label-caps text-on-surface-variant block">Total Proofs</span>
-            <span className="text-lg font-bold font-mono-sm text-on-surface">1,428</span>
+            <span className="text-lg font-bold font-mono-sm text-on-surface">{isLoading ? '—' : totalProofs}</span>
           </div>
-          <span className="text-[10px] font-mono-sm text-tertiary font-semibold bg-tertiary/10 px-2 py-0.5 rounded">100% Safe</span>
+          <span className="text-[10px] font-mono-sm text-tertiary font-semibold bg-tertiary/10 px-2 py-0.5 rounded">Live</span>
         </div>
 
         <div className="px-4 py-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant/30 shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[10px] font-medium uppercase font-label-caps text-on-surface-variant block">OTP Match Rate</span>
-            <span className="text-lg font-bold font-mono-sm text-tertiary">96.8%</span>
+            <span className="text-lg font-bold font-mono-sm text-tertiary">{isLoading ? '—' : `${otpRate}%`}</span>
           </div>
           <span className="material-symbols-outlined text-[20px] text-tertiary">pin</span>
         </div>
 
         <div className="px-4 py-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant/30 shadow-xs flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-medium uppercase font-label-caps text-on-surface-variant block">GPS Accuracy</span>
-            <span className="text-lg font-bold font-mono-sm text-on-surface">±4.2m</span>
+            <span className="text-[10px] font-medium uppercase font-label-caps text-on-surface-variant block">With Photo</span>
+            <span className="text-lg font-bold font-mono-sm text-on-surface">{isLoading ? '—' : photoCount}</span>
           </div>
-          <span className="material-symbols-outlined text-[20px] text-indigo-600">my_location</span>
+          <span className="material-symbols-outlined text-[20px] text-indigo-600">photo_camera</span>
         </div>
 
         <div className="px-4 py-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant/30 shadow-xs flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-medium uppercase font-label-caps text-on-surface-variant block">Calls Avoided</span>
-            <span className="text-lg font-bold font-mono-sm text-tertiary">3,890</span>
+            <span className="text-[10px] font-medium uppercase font-label-caps text-on-surface-variant block">Courier Calls</span>
+            <span className="text-lg font-bold font-mono-sm text-tertiary">{isLoading ? '—' : totalCalls}</span>
           </div>
-          <span className="text-[10px] font-mono-sm text-tertiary font-semibold bg-tertiary/10 px-2 py-0.5 rounded">-68%</span>
+          <span className="material-symbols-outlined text-[20px] text-tertiary">call</span>
         </div>
       </div>
 
@@ -430,175 +271,202 @@ export default function ProofOfDeliveryPage() {
         </div>
       </div>
 
-      {/* SPACE-EFFICIENT NARROW CARD GRID */}
-      {viewMode === 'grid' && (
-        <div
-          className={`grid gap-3 ${
-            cardWidthMode === 'slim'
-              ? 'grid-cols-[repeat(auto-fill,minmax(190px,215px))]'
-              : 'grid-cols-[repeat(auto-fill,minmax(230px,255px))]'
-          }`}
-        >
-          {filteredRecords.map((item) => (
+      {isLoading ? (
+        <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(190px,215px))]">
+          <Skeleton className="h-56 w-full" />
+          <Skeleton className="h-56 w-full" />
+          <Skeleton className="h-56 w-full" />
+          <Skeleton className="h-56 w-full" />
+        </div>
+      ) : filteredRecords.length === 0 && !isError ? (
+        <EmptyState
+          title={records.length === 0 ? 'No proof records yet' : 'No records match your filters'}
+          description={
+            records.length === 0
+              ? 'Log your first proof of delivery to start building tamper-proof evidence.'
+              : 'Try a different search term or filter.'
+          }
+          action={
+            records.length === 0 ? (
+              <button
+                onClick={() => setIsModalOpen(true)}
+                className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-semibold"
+              >
+                Log proof record
+              </button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          {/* SPACE-EFFICIENT NARROW CARD GRID */}
+          {viewMode === 'grid' && (
             <div
-              key={item.id}
-              className={`bg-surface-container-lowest rounded-xl shadow-xs border border-outline-variant/30 overflow-hidden flex flex-col justify-between hover:border-primary/50 hover:shadow-sm transition-all group ${
-                cardWidthMode === 'slim' ? 'max-w-[215px]' : 'max-w-[255px]'
+              className={`grid gap-3 ${
+                cardWidthMode === 'slim'
+                  ? 'grid-cols-[repeat(auto-fill,minmax(190px,215px))]'
+                  : 'grid-cols-[repeat(auto-fill,minmax(230px,255px))]'
               }`}
             >
-              <div>
-                {/* Compact Photo Thumbnail Header */}
+              {filteredRecords.map((item) => (
                 <div
-                  onClick={() => setActiveDossierItem(item)}
-                  className="h-24 w-full bg-surface-container-low relative overflow-hidden border-b border-outline-variant/30 cursor-pointer"
+                  key={item.id}
+                  className={`bg-surface-container-lowest rounded-xl shadow-xs border border-outline-variant/30 overflow-hidden flex flex-col justify-between hover:border-primary/50 hover:shadow-sm transition-all group ${
+                    cardWidthMode === 'slim' ? 'max-w-[215px]' : 'max-w-[255px]'
+                  }`}
                 >
-                  {item.podPhotoUrl ? (
-                    <img
-                      src={item.podPhotoUrl}
-                      alt="Proof"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-on-surface-variant gap-0.5">
-                      <span className="material-symbols-outlined text-[18px] text-slate-400">photo_camera</span>
-                      <span className="text-[9px] font-mono-sm">Geostamped Photo</span>
-                    </div>
-                  )}
+                  <div>
+                    {/* Compact Photo Thumbnail Header */}
+                    <div
+                      onClick={() => setActiveDossierItem(item)}
+                      className="h-24 w-full bg-surface-container-low relative overflow-hidden border-b border-outline-variant/30 cursor-pointer"
+                    >
+                      {item.podPhotoUrl ? (
+                        <img
+                          src={item.podPhotoUrl}
+                          alt="Proof"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center text-on-surface-variant gap-0.5">
+                          <span className="material-symbols-outlined text-[18px] text-slate-400">photo_camera</span>
+                          <span className="text-[9px] font-mono-sm">Geostamped Photo</span>
+                        </div>
+                      )}
 
-                  <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
-                    {item.otpVerified && (
-                      <span className="bg-emerald-600/90 text-white backdrop-blur-xs px-1.5 py-0.2 rounded text-[8px] font-mono-sm font-bold shadow-xs flex items-center gap-0.5">
-                        <span className="material-symbols-outlined text-[9px]">check</span>
-                        <span>OTP</span>
-                      </span>
-                    )}
-                    <span className="bg-slate-900/80 text-white backdrop-blur-xs px-1 py-0.2 rounded text-[8px] font-mono-sm">
-                      ±3m
-                    </span>
-                  </div>
-
-                  <div className="absolute bottom-1 left-1.5 text-[8px] text-white font-mono-sm bg-black/60 backdrop-blur-xs px-1.5 py-0.2 rounded">
-                    {item.timeAgo}
-                  </div>
-                </div>
-
-                {/* Compact Metadata Body */}
-                <div className="p-2.5 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono-sm font-bold text-[11px] text-primary truncate">
-                      {item.trackingReference}
-                    </span>
-                    <span className="text-[9px] text-on-surface-variant font-mono-sm">
-                      LOS
-                    </span>
-                  </div>
-
-                  <h3 className="font-semibold text-xs text-on-surface truncate">
-                    {item.recipientName}
-                  </h3>
-
-                  <div className="text-[10px] text-on-surface-variant truncate flex items-center gap-1">
-                    <span className="material-symbols-outlined text-[12px] text-on-surface-variant/70 shrink-0">place</span>
-                    <span className="truncate">{item.landmarkText}</span>
-                  </div>
-
-                  {item.gateDescription && (
-                    <div className="text-[9px] text-on-surface-variant font-mono-sm truncate bg-surface-container-low px-1.5 py-0.5 rounded">
-                      Gate: {item.gateDescription}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Bottom Action Row */}
-              <div className="p-2 bg-surface-container-low/40 border-t border-outline-variant/20 flex items-center justify-between text-[10px] font-mono-sm">
-                <span className="text-tertiary font-semibold truncate text-[9px]">
-                  {item.callAttempts === 0 ? '0 calls' : `${item.callAttempts} call${item.callAttempts > 1 ? 's' : ''}`}
-                </span>
-
-                <button
-                  onClick={() => setActiveDossierItem(item)}
-                  className="text-primary hover:text-primary-container font-semibold flex items-center gap-0.5 shrink-0 text-[10px]"
-                >
-                  <span>Dossier</span>
-                  <span className="material-symbols-outlined text-[12px]">chevron_right</span>
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* SPACE-EFFICIENT DENSE DATA TABLE VIEW */}
-      {viewMode === 'table' && (
-        <div className="bg-surface-container-lowest rounded-xl shadow-xs border border-outline-variant/30 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs font-mono-sm">
-              <thead className="bg-surface-container-low text-on-surface-variant border-b border-outline-variant/30 uppercase text-[10px]">
-                <tr>
-                  <th className="px-3 py-2.5">Photo</th>
-                  <th className="px-3 py-2.5">Tracking #</th>
-                  <th className="px-3 py-2.5 font-sans">Recipient</th>
-                  <th className="px-3 py-2.5 font-sans">Delivered Landmark</th>
-                  <th className="px-3 py-2.5">Geotag Coordinates</th>
-                  <th className="px-3 py-2.5">Status</th>
-                  <th className="px-3 py-2.5">Courier</th>
-                  <th className="px-3 py-2.5 text-right">Dossier</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant/20 text-on-surface">
-                {filteredRecords.map((item) => (
-                  <tr key={item.id} className="hover:bg-surface-container-low/50 transition-colors">
-                    <td className="px-3 py-1.5">
-                      <div
-                        onClick={() => setActiveDossierItem(item)}
-                        className="w-10 h-10 rounded overflow-hidden bg-surface-container-low cursor-pointer border border-outline-variant/30 relative shrink-0"
-                      >
-                        {item.podPhotoUrl ? (
-                          <img src={item.podPhotoUrl} alt="Drop-off" className="w-full h-full object-cover" />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-slate-400">
-                            <span className="material-symbols-outlined text-[16px]">photo_camera</span>
-                          </div>
+                      <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+                        {item.otpVerified && (
+                          <span className="bg-emerald-600/90 text-white backdrop-blur-xs px-1.5 py-0.2 rounded text-[8px] font-mono-sm font-bold shadow-xs flex items-center gap-0.5">
+                            <span className="material-symbols-outlined text-[9px]">check</span>
+                            <span>OTP</span>
+                          </span>
                         )}
                       </div>
-                    </td>
-                    <td className="px-3 py-2 font-bold text-primary whitespace-nowrap">{item.trackingReference}</td>
-                    <td className="px-3 py-2 font-sans font-medium text-on-surface whitespace-nowrap">{item.recipientName}</td>
-                    <td className="px-3 py-2 font-sans text-on-surface-variant max-w-xs truncate">{item.landmarkText}</td>
-                    <td className="px-3 py-2 text-on-surface-variant whitespace-nowrap text-[11px]">{item.podGeotag || `${item.latitude}, ${item.longitude}`}</td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      {item.otpVerified ? (
-                        <span className="px-2 py-0.5 rounded-full bg-tertiary/10 text-tertiary font-bold text-[10px]">
-                          OTP VERIFIED
+
+                      <div className="absolute bottom-1 left-1.5 text-[8px] text-white font-mono-sm bg-black/60 backdrop-blur-xs px-1.5 py-0.2 rounded">
+                        {item.createdAt ? new Date(item.createdAt).toLocaleDateString() : ''}
+                      </div>
+                    </div>
+
+                    {/* Compact Metadata Body */}
+                    <div className="p-2.5 space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono-sm font-bold text-[11px] text-primary truncate">
+                          {item.trackingReference}
                         </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[10px]">
-                          PHOTO STAMP
+                        <span className="text-[9px] text-on-surface-variant font-mono-sm">
+                          LOS
                         </span>
+                      </div>
+
+                      <h3 className="font-semibold text-xs text-on-surface truncate">
+                        {item.recipientName}
+                      </h3>
+
+                      <div className="text-[10px] text-on-surface-variant truncate flex items-center gap-1">
+                        <span className="material-symbols-outlined text-[12px] text-on-surface-variant/70 shrink-0">place</span>
+                        <span className="truncate">{item.landmarkText}</span>
+                      </div>
+
+                      {item.gateDescription && (
+                        <div className="text-[9px] text-on-surface-variant font-mono-sm truncate bg-surface-container-low px-1.5 py-0.5 rounded">
+                          Gate: {item.gateDescription}
+                        </div>
                       )}
-                    </td>
-                    <td className="px-3 py-2 text-on-surface-variant whitespace-nowrap">{item.riderName}</td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">
-                      <button
-                        onClick={() => setActiveDossierItem(item)}
-                        className="px-2 py-1 rounded bg-surface-container-low hover:bg-surface-container text-primary font-semibold text-[11px]"
-                      >
-                        View
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                    </div>
+                  </div>
+
+                  {/* Bottom Action Row */}
+                  <div className="p-2 bg-surface-container-low/40 border-t border-outline-variant/20 flex items-center justify-between text-[10px] font-mono-sm">
+                    <span className="text-tertiary font-semibold truncate text-[9px]">
+                      {item.callAttempts === 0 ? '0 calls' : `${item.callAttempts} call${item.callAttempts > 1 ? 's' : ''}`}
+                    </span>
+
+                    <button
+                      onClick={() => setActiveDossierItem(item)}
+                      className="text-primary hover:text-primary-container font-semibold flex items-center gap-0.5 shrink-0 text-[10px]"
+                    >
+                      <span>Dossier</span>
+                      <span className="material-symbols-outlined text-[12px]">chevron_right</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* SPACE-EFFICIENT DENSE DATA TABLE VIEW */}
+          {viewMode === 'table' && (
+            <div className="bg-surface-container-lowest rounded-xl shadow-xs border border-outline-variant/30 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs font-mono-sm">
+                  <thead className="bg-surface-container-low text-on-surface-variant border-b border-outline-variant/30 uppercase text-[10px]">
+                    <tr>
+                      <th className="px-3 py-2.5">Photo</th>
+                      <th className="px-3 py-2.5">Tracking #</th>
+                      <th className="px-3 py-2.5 font-sans">Recipient</th>
+                      <th className="px-3 py-2.5 font-sans">Delivered Landmark</th>
+                      <th className="px-3 py-2.5">Geotag Coordinates</th>
+                      <th className="px-3 py-2.5">Status</th>
+                      <th className="px-3 py-2.5">Courier</th>
+                      <th className="px-3 py-2.5 text-right">Dossier</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-outline-variant/20 text-on-surface">
+                    {filteredRecords.map((item) => (
+                      <tr key={item.id} className="hover:bg-surface-container-low/50 transition-colors">
+                        <td className="px-3 py-1.5">
+                          <div
+                            onClick={() => setActiveDossierItem(item)}
+                            className="w-10 h-10 rounded overflow-hidden bg-surface-container-low cursor-pointer border border-outline-variant/30 relative shrink-0"
+                          >
+                            {item.podPhotoUrl ? (
+                              <img src={item.podPhotoUrl} alt="Drop-off" className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-slate-400">
+                                <span className="material-symbols-outlined text-[16px]">photo_camera</span>
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 font-bold text-primary whitespace-nowrap">{item.trackingReference}</td>
+                        <td className="px-3 py-2 font-sans font-medium text-on-surface whitespace-nowrap">{item.recipientName}</td>
+                        <td className="px-3 py-2 font-sans text-on-surface-variant max-w-xs truncate">{item.landmarkText}</td>
+                        <td className="px-3 py-2 text-on-surface-variant whitespace-nowrap text-[11px]">{item.geotag || `${item.latitude}, ${item.longitude}`}</td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          {item.otpVerified ? (
+                            <span className="px-2 py-0.5 rounded-full bg-tertiary/10 text-tertiary font-bold text-[10px]">
+                              OTP VERIFIED
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[10px]">
+                              PHOTO STAMP
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-on-surface-variant whitespace-nowrap">{item.riderName || '—'}</td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
+                          <button
+                            onClick={() => setActiveDossierItem(item)}
+                            className="px-2 py-1 rounded bg-surface-container-low hover:bg-surface-container text-primary font-semibold text-[11px]"
+                          >
+                            View
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {/* Log POD Modal with Reusable ImageCapturePicker */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-6 max-w-lg w-full shadow-2xl space-y-4 text-on-surface max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95">
+          <div className="bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-6 max-w-lg w-full shadow-2xl space-y-4 text-on-surface max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-outline-variant/40 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-tertiary/10 text-tertiary flex items-center justify-center">
@@ -621,119 +489,132 @@ export default function ProofOfDeliveryPage() {
               </button>
             </div>
 
-            {successMsg && (
-              <div className="p-3 bg-tertiary/10 border border-tertiary/30 rounded-lg text-tertiary text-xs font-medium flex items-center gap-2">
-                <span className="material-symbols-outlined text-[16px]">check_circle</span>
-                <span>{successMsg}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleLogPod} className="space-y-3 font-body-sm">
+            <form onSubmit={handleSubmit(handleLogPod)} className="space-y-3 font-body-sm">
               <div className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <label className="font-label-caps text-[10px] text-on-surface-variant block mb-1">
-                    Tracking Reference *
-                  </label>
+                <FormField label="Tracking Reference *" error={errors.trackingReference?.message} htmlFor="pod-ref">
                   <input
+                    id="pod-ref"
                     type="text"
-                    value={trackingRef}
-                    onChange={(e) => setTrackingRef(e.target.value)}
-                    required
+                    {...register('trackingReference')}
                     className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface font-mono-sm focus:outline-none focus:ring-1 focus:ring-primary"
                   />
-                </div>
-                <div>
-                  <label className="font-label-caps text-[10px] text-on-surface-variant block mb-1">
-                    Recipient Name *
-                  </label>
+                </FormField>
+                <FormField label="Recipient Name *" error={errors.recipientName?.message} htmlFor="pod-rec">
                   <input
+                    id="pod-rec"
                     type="text"
-                    value={recipient}
-                    onChange={(e) => setRecipient(e.target.value)}
-                    required
+                    {...register('recipientName')}
                     className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
                   />
-                </div>
+                </FormField>
               </div>
 
-              <div className="text-xs">
-                <label className="font-label-caps text-[10px] text-on-surface-variant block mb-1">
-                  Delivered Landmark Address *
-                </label>
+              <FormField label="Delivered Landmark Address *" error={errors.landmarkText?.message} htmlFor="pod-landmark">
                 <input
+                  id="pod-landmark"
                   type="text"
-                  value={landmark}
-                  onChange={(e) => setLandmark(e.target.value)}
-                  required
+                  {...register('landmarkText')}
                   placeholder="e.g. Admiralty Way, Opposite TotalEnergies, Lekki"
-                  className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
+                  className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface focus:outline-none focus:ring-1 focus:ring-primary text-xs"
                 />
-              </div>
+              </FormField>
 
-              <div className="text-xs">
-                <label className="font-label-caps text-[10px] text-on-surface-variant block mb-1">
-                  Gate / Compound Description
-                </label>
+              <FormField label="Gate / Compound Description" error={errors.gateDescription?.message} htmlFor="pod-gate">
                 <input
+                  id="pod-gate"
                   type="text"
-                  value={gateDesc}
-                  onChange={(e) => setGateDesc(e.target.value)}
+                  {...register('gateDescription')}
                   placeholder="e.g. Yellow gate, ring bell at security post"
-                  className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
+                  className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface focus:outline-none focus:ring-1 focus:ring-primary text-xs"
                 />
+              </FormField>
+
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <FormField label="Latitude *" error={errors.latitude?.message} htmlFor="pod-lat">
+                  <input
+                    id="pod-lat"
+                    type="number"
+                    step="any"
+                    {...register('latitude')}
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface font-mono-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </FormField>
+                <FormField label="Longitude *" error={errors.longitude?.message} htmlFor="pod-lng">
+                  <input
+                    id="pod-lng"
+                    type="number"
+                    step="any"
+                    {...register('longitude')}
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface font-mono-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </FormField>
               </div>
 
               {/* Geotag Input with Current GPS detection */}
               <div className="text-xs">
                 <div className="flex items-center justify-between mb-1">
                   <label className="font-label-caps text-[10px] text-on-surface-variant">
-                    Geotag Coordinates (PRD FR7) *
+                    Geotag Coordinates (PRD FR7)
                   </label>
                   <button
                     type="button"
                     onClick={handleDetectGps}
                     disabled={isLocating}
-                    className="text-[10px] text-primary hover:underline font-mono-sm flex items-center gap-0.5"
+                    className="text-[10px] text-primary hover:underline font-mono-sm flex items-center gap-0.5 disabled:opacity-60"
                   >
                     <span className="material-symbols-outlined text-[13px]">my_location</span>
-                    <span>{isLocating ? 'Locating...' : 'Use Current Device GPS'}</span>
+                    <span>{isLocating ? <Spinner label="Locating…" /> : 'Use Current Device GPS'}</span>
                   </button>
                 </div>
                 <input
                   type="text"
-                  value={geotag}
-                  onChange={(e) => setGeotag(e.target.value)}
-                  required
+                  {...register('geotag')}
+                  placeholder="6.4474° N, 3.4731° E"
                   className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface font-mono-sm focus:outline-none focus:ring-1 focus:ring-primary"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <label className="font-label-caps text-[10px] text-on-surface-variant block mb-1">
-                    Drop-off OTP Code (FR8)
-                  </label>
+                <FormField label="Drop-off OTP Code (FR8)" error={errors.otpCode?.message} htmlFor="pod-otp">
                   <input
+                    id="pod-otp"
                     type="text"
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
+                    {...register('otpCode')}
                     placeholder="4-digit OTP code"
                     className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface font-mono-sm focus:outline-none focus:ring-1 focus:ring-primary"
                   />
-                </div>
-                <div>
-                  <label className="font-label-caps text-[10px] text-on-surface-variant block mb-1">
-                    Rider Phone Calls Made
-                  </label>
+                </FormField>
+                <FormField label="Rider Phone Calls Made" error={errors.callAttempts?.message} htmlFor="pod-calls">
                   <input
+                    id="pod-calls"
                     type="number"
-                    min="0"
-                    max="10"
-                    value={callCount}
-                    onChange={(e) => setCallCount(parseInt(e.target.value) || 0)}
+                    min={0}
+                    max={50}
+                    {...register('callAttempts')}
                     className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface font-mono-sm focus:outline-none focus:ring-1 focus:ring-primary"
                   />
-                </div>
+                </FormField>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <FormField label="Rider Name" error={errors.riderName?.message} htmlFor="pod-rider">
+                  <input
+                    id="pod-rider"
+                    type="text"
+                    {...register('riderName')}
+                    placeholder="e.g. Emeka Nwosu"
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </FormField>
+                <FormField label="Rider Vehicle" error={errors.riderVehicle?.message} htmlFor="pod-vehicle">
+                  <input
+                    id="pod-vehicle"
+                    type="text"
+                    {...register('riderVehicle')}
+                    placeholder="e.g. TVS Neo XR"
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </FormField>
               </div>
 
               {/* Device File Pick or Live Camera Photo Evidence Component */}
@@ -743,6 +624,15 @@ export default function ProofOfDeliveryPage() {
                   onChange={setPhotoUrl}
                   label="Drop-off Photo Evidence (Pick from Device or Use Device Camera)"
                 />
+                <FormField label="Or paste a hosted photo URL (https)" error={errors.podPhotoUrl?.message} htmlFor="pod-photo-url">
+                  <input
+                    id="pod-photo-url"
+                    type="url"
+                    {...register('podPhotoUrl')}
+                    placeholder="https://…"
+                    className="mt-2 w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </FormField>
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2 border-t border-outline-variant/30">
@@ -755,9 +645,10 @@ export default function ProofOfDeliveryPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white font-semibold transition-all shadow-xs text-xs"
+                  disabled={createMutation.isPending}
+                  className="px-4 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white font-semibold transition-all shadow-xs text-xs disabled:opacity-60"
                 >
-                  Confirm & Store Proof Record
+                  {createMutation.isPending ? <Spinner label="Storing…" /> : 'Confirm & Store Proof Record'}
                 </button>
               </div>
             </form>
@@ -768,7 +659,7 @@ export default function ProofOfDeliveryPage() {
       {/* Dispute Resolution Dossier Certificate Modal */}
       {activeDossierItem && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-6 max-w-lg w-full shadow-2xl space-y-4 text-on-surface animate-in fade-in zoom-in-95">
+          <div className="bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-6 max-w-lg w-full shadow-2xl space-y-4 text-on-surface">
             <div className="flex items-center justify-between border-b border-outline-variant/30 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-tertiary/10 text-tertiary flex items-center justify-center">
@@ -800,16 +691,18 @@ export default function ProofOfDeliveryPage() {
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute bottom-2 left-2 bg-black/75 text-white font-mono-sm text-[10px] px-2 py-0.5 rounded">
-                  Geotag: {activeDossierItem.podGeotag || `${activeDossierItem.latitude}, ${activeDossierItem.longitude}`}
+                  Geotag: {activeDossierItem.geotag || `${activeDossierItem.latitude}, ${activeDossierItem.longitude}`}
                 </div>
               </div>
             )}
 
             {/* Tamper-proof metadata table */}
             <div className="space-y-2 text-xs font-mono-sm bg-surface-container-low p-3.5 rounded-xl border border-outline-variant/30">
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2">
                 <span className="text-on-surface-variant">Verification Hash:</span>
-                <span className="font-bold text-primary truncate max-w-[200px]">SHA256: 7f8a92b1c4e9</span>
+                <span className="font-bold text-primary truncate max-w-[220px]">
+                  {activeDossierItem.verificationHash ? `${activeDossierItem.verificationHash}` : 'Pending'}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-on-surface-variant">Recipient:</span>
@@ -829,7 +722,7 @@ export default function ProofOfDeliveryPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-on-surface-variant">Courier In-Charge:</span>
-                <span className="text-on-surface">{activeDossierItem.riderName}</span>
+                <span className="text-on-surface">{activeDossierItem.riderName || '—'}</span>
               </div>
             </div>
 
@@ -841,10 +734,7 @@ export default function ProofOfDeliveryPage() {
                 Close
               </button>
               <button
-                onClick={() => {
-                  alert(`Audit PDF certificate exported for ${activeDossierItem.trackingReference}`);
-                  setActiveDossierItem(null);
-                }}
+                onClick={() => toast.info('Audit PDF export is coming soon. The tamper-proof hash above is the source of truth.')}
                 className="px-4 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white text-xs font-semibold shadow-xs"
               >
                 Download Audit Certificate

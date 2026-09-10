@@ -4,15 +4,15 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   getAdminBusinesses,
-  saveAdminBusinesses,
-  appendAdminAuditLog,
-  getAdminApiKeys,
-  saveAdminApiKeys,
+  createAdminBusiness,
+  updateBusinessStatus,
+  updateBusinessRates,
   type AdminBusiness,
-} from '@/lib/admin-data';
+} from '@/services/admin';
 
 export default function AdminBusinessesPage() {
   const [businesses, setBusinesses] = useState<AdminBusiness[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [tierFilter, setTierFilter] = useState<'ALL' | 'Starter' | 'Growth' | 'Enterprise'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'SUSPENDED'>('ALL');
@@ -40,161 +40,134 @@ export default function AdminBusinessesPage() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  const fetchBusinesses = async () => {
+    try {
+      setIsLoading(true);
+      const data = await getAdminBusinesses();
+      setBusinesses(data || []);
+    } catch (err: any) {
+      console.error('Failed to load businesses from API:', err);
+      showToast('Could not load businesses from backend API.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   useEffect(() => {
-    setBusinesses(getAdminBusinesses());
+    fetchBusinesses();
   }, []);
 
   const filteredBusinesses = businesses.filter((b) => {
     const matchesSearch =
       b.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      b.contactPerson.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      b.email.toLowerCase().includes(searchQuery.toLowerCase());
+      (b.contactPerson && b.contactPerson.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      (b.email && b.email.toLowerCase().includes(searchQuery.toLowerCase()));
     const matchesTier = tierFilter === 'ALL' || b.tier === tierFilter;
     const matchesStatus = statusFilter === 'ALL' || b.status === statusFilter;
     return matchesSearch && matchesTier && matchesStatus;
   });
 
   // Suspend business handler
-  const handleConfirmSuspend = () => {
+  const handleConfirmSuspend = async () => {
     if (!suspensionModalBiz) return;
     const reason = suspensionReason.trim() || 'Admin manual suspension';
-    const updated = businesses.map((b) =>
-      b.id === suspensionModalBiz.id
-        ? { ...b, status: 'SUSPENDED' as const, suspensionReason: reason }
-        : b
-    );
-    setBusinesses(updated);
-    saveAdminBusinesses(updated);
-
-    // Also revoke/suspend its keys
-    const allKeys = getAdminApiKeys();
-    const updatedKeys = allKeys.map((k) =>
-      k.businessId === suspensionModalBiz.id ? { ...k, status: 'SUSPENDED' as const } : k
-    );
-    saveAdminApiKeys(updatedKeys);
-
-    appendAdminAuditLog({
-      adminUser: 'Azeem Sanusi',
-      action: 'BUSINESS_SUSPENDED',
-      targetEntity: `${suspensionModalBiz.name} (${suspensionModalBiz.id})`,
-      details: `Suspended with reason: "${reason}". All API keys thottled/suspended.`,
-      ipAddress: '197.210.44.18',
-      level: 'CRITICAL',
-    });
-
-    showToast(`Suspended ${suspensionModalBiz.name}. All active API keys revoked.`);
-    setSuspensionModalBiz(null);
-    setSuspensionReason('');
+    try {
+      await updateBusinessStatus(suspensionModalBiz.id, 'SUSPENDED', reason);
+      setBusinesses((prev) =>
+        prev.map((b) =>
+          b.id === suspensionModalBiz.id
+            ? { ...b, status: 'SUSPENDED', suspensionReason: reason }
+            : b
+        )
+      );
+      showToast(`Suspended ${suspensionModalBiz.name}. All active API keys revoked.`);
+    } catch (err: any) {
+      console.error('Failed to suspend business:', err);
+      showToast(`Error: ${err?.response?.data?.message || err.message || 'Suspension failed'}`);
+    } finally {
+      setSuspensionModalBiz(null);
+      setSuspensionReason('');
+    }
   };
 
   // Reactivate business handler
-  const handleReactivate = (biz: AdminBusiness) => {
-    const updated = businesses.map((b) =>
-      b.id === biz.id ? { ...b, status: 'ACTIVE' as const, suspensionReason: undefined } : b
-    );
-    setBusinesses(updated);
-    saveAdminBusinesses(updated);
-
-    // Reactivate keys
-    const allKeys = getAdminApiKeys();
-    const updatedKeys = allKeys.map((k) =>
-      k.businessId === biz.id ? { ...k, status: 'ACTIVE' as const } : k
-    );
-    saveAdminApiKeys(updatedKeys);
-
-    appendAdminAuditLog({
-      adminUser: 'Azeem Sanusi',
-      action: 'BUSINESS_REACTIVATED',
-      targetEntity: `${biz.name} (${biz.id})`,
-      details: `Restored full platform API dispatch access.`,
-      ipAddress: '197.210.44.18',
-      level: 'INFO',
-    });
-
-    showToast(`Reactivated ${biz.name}. API access restored.`);
+  const handleReactivate = async (biz: AdminBusiness) => {
+    try {
+      await updateBusinessStatus(biz.id, 'ACTIVE');
+      setBusinesses((prev) =>
+        prev.map((b) =>
+          b.id === biz.id ? { ...b, status: 'ACTIVE', suspensionReason: undefined } : b
+        )
+      );
+      showToast(`Reactivated ${biz.name}. API access restored.`);
+    } catch (err: any) {
+      console.error('Failed to reactivate business:', err);
+      showToast(`Error: ${err?.response?.data?.message || err.message || 'Reactivation failed'}`);
+    }
   };
 
   // Custom rates handler
   const handleOpenCustomRates = (biz: AdminBusiness) => {
     setCustomRatesModalBiz(biz);
-    setOverrideCapture(biz.customCaptureRateNgn ? String(biz.customCaptureRateNgn) : '20.0');
-    setOverrideRouting(biz.customRoutingRateNgn ? String(biz.customRoutingRateNgn) : '35.0');
-    setOverridePod(biz.customPodRateNgn ? String(biz.customPodRateNgn) : '12.0');
+    setOverrideCapture(biz.customRates?.customCaptureRateNgn ? String(biz.customRates.customCaptureRateNgn) : '20.0');
+    setOverrideRouting(biz.customRates?.customRoutingRateNgn ? String(biz.customRates.customRoutingRateNgn) : '35.0');
+    setOverridePod(biz.customRates?.customPodRateNgn ? String(biz.customRates.customPodRateNgn) : '12.0');
   };
 
-  const handleSaveCustomRates = () => {
+  const handleSaveCustomRates = async () => {
     if (!customRatesModalBiz) return;
-    const updated = businesses.map((b) =>
-      b.id === customRatesModalBiz.id
-        ? {
-            ...b,
-            customCaptureRateNgn: parseFloat(overrideCapture) || undefined,
-            customRoutingRateNgn: parseFloat(overrideRouting) || undefined,
-            customPodRateNgn: parseFloat(overridePod) || undefined,
-          }
-        : b
-    );
-    setBusinesses(updated);
-    saveAdminBusinesses(updated);
-
-    appendAdminAuditLog({
-      adminUser: 'Azeem Sanusi',
-      action: 'CUSTOM_PRICING_UPDATED',
-      targetEntity: `${customRatesModalBiz.name}`,
-      details: `Set custom rates: Capture ₦${overrideCapture}, Routing ₦${overrideRouting}, PoD ₦${overridePod}`,
-      ipAddress: '197.210.44.18',
-      level: 'INFO',
-    });
-
-    showToast(`Updated custom billing rates for ${customRatesModalBiz.name}`);
-    setCustomRatesModalBiz(null);
+    try {
+      const updatedRates = {
+        customCaptureRateNgn: parseFloat(overrideCapture) || undefined,
+        customRoutingRateNgn: parseFloat(overrideRouting) || undefined,
+        customPodRateNgn: parseFloat(overridePod) || undefined,
+      };
+      await updateBusinessRates(customRatesModalBiz.id, updatedRates);
+      setBusinesses((prev) =>
+        prev.map((b) =>
+          b.id === customRatesModalBiz.id
+            ? { ...b, customRates: updatedRates }
+            : b
+        )
+      );
+      showToast(`Updated custom billing rates for ${customRatesModalBiz.name}`);
+    } catch (err: any) {
+      console.error('Failed to update rates:', err);
+      showToast(`Error: ${err?.response?.data?.message || err.message || 'Failed to update rates'}`);
+    } finally {
+      setCustomRatesModalBiz(null);
+    }
   };
 
   // Add new business handler
-  const handleAddNewBusiness = (e: React.FormEvent) => {
+  const handleAddNewBusiness = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newBizName.trim()) return;
 
-    const newBiz: AdminBusiness = {
-      id: `biz_${Date.now()}`,
-      name: newBizName,
-      slug: newBizName.toLowerCase().replace(/[^a-z0-9]/g, '-'),
-      category: newBizCategory,
-      contactPerson: newBizContact || 'Primary Administrator',
-      email: newBizEmail || `admin@${newBizName.toLowerCase().replace(/\s+/g, '')}.ng`,
-      phone: newBizPhone || '+234 800 000 0000',
-      tier: newBizTier,
-      status: 'ACTIVE',
-      walletBalanceNgn: 250000,
-      totalSpendNgn: 0,
-      activeDeliveriesToday: 0,
-      totalLocationsCaptured: 0,
-      apiKeyCount: 1,
-      rateLimitPerMin: newBizTier === 'Enterprise' ? 4000 : newBizTier === 'Growth' ? 2000 : 1000,
-      joinedDate: 'Just now',
-      lastActive: 'Never',
-    };
+    try {
+      await createAdminBusiness({
+        name: newBizName,
+        category: newBizCategory,
+        contactPerson: newBizContact || 'Primary Administrator',
+        email: newBizEmail || `admin@${newBizName.toLowerCase().replace(/\s+/g, '')}.ng`,
+        phone: newBizPhone || '+234 800 000 0000',
+        tier: newBizTier,
+        initialBalanceNgn: 250000,
+      });
 
-    const updated = [newBiz, ...businesses];
-    setBusinesses(updated);
-    saveAdminBusinesses(updated);
-
-    appendAdminAuditLog({
-      adminUser: 'Azeem Sanusi',
-      action: 'BUSINESS_ONBOARDED',
-      targetEntity: `${newBiz.name}`,
-      details: `Direct superadmin onboarding into ${newBiz.tier} tier`,
-      ipAddress: '197.210.44.18',
-      level: 'INFO',
-    });
-
-    showToast(`Onboarded ${newBiz.name} successfully.`);
-    setNewBizModalOpen(false);
-    setNewBizName('');
-    setNewBizContact('');
-    setNewBizEmail('');
-    setNewBizPhone('');
+      showToast(`Onboarded ${newBizName} successfully.`);
+      setNewBizModalOpen(false);
+      setNewBizName('');
+      setNewBizContact('');
+      setNewBizEmail('');
+      setNewBizPhone('');
+      await fetchBusinesses();
+    } catch (err: any) {
+      console.error('Failed to create business:', err);
+      showToast(`Error: ${err?.response?.data?.message || err.message || 'Creation failed'}`);
+    }
   };
+
 
   return (
     <div className="p-space-lg space-y-space-lg">

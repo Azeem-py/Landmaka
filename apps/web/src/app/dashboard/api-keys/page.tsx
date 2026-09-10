@@ -1,57 +1,71 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
 import { useApiKeys, useCreateApiKey, useDeleteApiKey } from '@/services/dashboard/hook';
+import { apiKeyFormSchema, zodResolverFor, type ApiKeyFormValues } from '@/services/dashboard/schemas';
+import { Spinner } from '@/components/ui/Spinner';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { ErrorAlert } from '@/components/ui/ErrorAlert';
+import { FormField } from '@/components/ui/FormField';
 
 export default function ApiKeysPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
-  const [newKeyName, setNewKeyName] = useState('');
+  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
 
-  const { data: serverKeys, isLoading } = useApiKeys();
+  const { data: serverKeys, isLoading, isError, error, refetch } = useApiKeys();
   const createApiKeyMutation = useCreateApiKey();
   const deleteApiKeyMutation = useDeleteApiKey();
 
-  const activeKey = 'lm_test_key_pilot_01';
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<ApiKeyFormValues>({ resolver: zodResolverFor(apiKeyFormSchema) });
 
-  const handleCopy = (id: string, keyText: string) => {
-    navigator.clipboard.writeText(keyText);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+  const handleCopy = async (id: string, keyText: string) => {
+    try {
+      await navigator.clipboard.writeText(keyText);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      toast.error('Could not copy to clipboard.');
+    }
   };
 
-  const handleCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newKeyName.trim()) return;
+  const handleCreate = (values: ApiKeyFormValues) => {
     createApiKeyMutation.mutate(
-      { name: newKeyName.trim(), type: 'SECRET', rateLimitPerMin: 1000 },
+      { name: values.name.trim(), type: values.type ?? 'SECRET', rateLimitPerMin: values.rateLimitPerMin ?? 1000 },
       {
-        onSuccess: () => {
-          setNewKeyName('');
+        onSuccess: (res) => {
+          toast.success(res.message || 'API key generated.');
+          reset();
           setIsCreating(false);
         },
-      }
+        onError: (e) => toast.error(e.message),
+      },
     );
   };
 
   const handleRevoke = (id: string) => {
-    if (confirm('Are you sure you want to revoke this API key?')) {
-      deleteApiKeyMutation.mutate(id);
+    if (confirmRevokeId !== id) {
+      setConfirmRevokeId(id);
+      return;
     }
+    deleteApiKeyMutation.mutate(id, {
+      onSuccess: () => {
+        toast.success('API key revoked.');
+        setConfirmRevokeId(null);
+      },
+      onError: (e) => toast.error(e.message),
+    });
   };
 
-  const keys = serverKeys && serverKeys.length > 0 ? serverKeys : [
-    {
-      id: 'key_pilot_01',
-      name: 'Pilot Production Key',
-      key: activeKey,
-      type: 'SECRET' as const,
-      rateLimitPerMin: 1000,
-      isActive: true,
-      createdAt: '2026-09-01',
-      merchantId: 'mer_pilot',
-    },
-  ];
+  const keys = serverKeys ?? [];
 
   return (
     <div className="p-space-lg space-y-space-lg">
@@ -78,28 +92,56 @@ export default function ApiKeysPage() {
         </button>
       </div>
 
-      {/* Create Modal */}
+      {isError ? (
+        <ErrorAlert
+          title="Could not load API keys"
+          message={error?.message || 'Failed to load API keys.'}
+          onRetry={() => refetch()}
+        />
+      ) : null}
+
+      {/* Create Form */}
       {isCreating && (
-        <div className="bg-surface-container-lowest p-4 rounded-xl border border-primary/40 shadow-sm animate-fadeIn">
-          <form onSubmit={handleCreate} className="flex flex-col sm:flex-row gap-3 items-end">
-            <div className="flex-1 space-y-1">
-              <label className="text-xs font-semibold text-on-surface">Key Name / Description</label>
-              <input
-                type="text"
-                value={newKeyName}
-                onChange={(e) => setNewKeyName(e.target.value)}
-                placeholder="e.g. Staging Server Key or Driver App Key"
-                className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50 text-xs text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
-                required
-              />
+        <div className="bg-surface-container-lowest p-4 rounded-xl border border-primary/40 shadow-sm">
+          <form onSubmit={handleSubmit(handleCreate)} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+            <div className="sm:col-span-2">
+              <FormField label="Key Name / Description" error={errors.name?.message} htmlFor="key-name">
+                <input
+                  id="key-name"
+                  type="text"
+                  placeholder="e.g. Staging Server Key or Driver App Key"
+                  {...register('name')}
+                  className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50 text-xs text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </FormField>
             </div>
-            <div className="flex gap-2">
+            <FormField label="Type" error={errors.type?.message} htmlFor="key-type">
+              <select
+                id="key-type"
+                {...register('type')}
+                className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50 text-xs text-on-surface"
+              >
+                <option value="SECRET">SECRET</option>
+                <option value="PUBLIC">PUBLIC</option>
+              </select>
+            </FormField>
+            <FormField label="Rate limit / min" error={errors.rateLimitPerMin?.message} htmlFor="key-rate">
+              <input
+                id="key-rate"
+                type="number"
+                min={10}
+                max={10000}
+                {...register('rateLimitPerMin')}
+                className="w-full px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/50 text-xs text-on-surface"
+              />
+            </FormField>
+            <div className="flex gap-2 sm:col-span-4 justify-end">
               <button
                 type="submit"
                 disabled={createApiKeyMutation.isPending}
                 className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors disabled:opacity-60"
               >
-                {createApiKeyMutation.isPending ? 'Generating...' : 'Save Key'}
+                {createApiKeyMutation.isPending ? <Spinner label="Generating…" /> : 'Save Key'}
               </button>
               <button
                 type="button"
@@ -117,61 +159,83 @@ export default function ApiKeysPage() {
       <div className="bg-surface-container-lowest rounded-xl shadow-xs border border-outline-variant/30 overflow-hidden">
         <div className="p-4 border-b border-outline-variant/30 flex items-center justify-between">
           <h3 className="font-semibold text-sm text-on-surface">Active Partner Keys</h3>
-          <span className="text-xs font-mono-sm text-on-surface-variant">Tenant: KwikLogistics Nigeria</span>
+          <span className="text-xs font-mono-sm text-on-surface-variant">{keys.length} keys</span>
         </div>
 
         <div className="p-4 space-y-3">
-          {keys.map((k) => (
-            <div key={k.id} className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/30 flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-xs text-on-surface">{k.name}</span>
-                  <span className={`px-2 py-0.2 rounded-full text-[10px] font-label-caps font-bold ${
-                    k.isActive ? 'bg-tertiary/10 text-tertiary' : 'bg-surface-variant text-on-surface-variant'
-                  }`}>
-                    {k.isActive ? 'ACTIVE' : 'REVOKED'}
-                  </span>
-                  <span className="px-1.5 py-0.2 rounded bg-surface-container-lowest text-[10px] font-mono border border-outline-variant/40 text-on-surface-variant">
-                    {k.type}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <code className="font-mono-sm text-xs bg-surface-container-lowest px-2 py-1 rounded border border-outline-variant/40 text-primary">
-                    {k.key}
-                  </code>
-                  <button
-                    onClick={() => handleCopy(k.id, k.key)}
-                    className="p-1 rounded hover:bg-surface-container text-on-surface-variant text-xs flex items-center gap-1 cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">
-                      {copiedId === k.id ? 'check' : 'content_copy'}
+          {isLoading ? (
+            <>
+              <Skeleton className="h-20 w-full" />
+              <Skeleton className="h-20 w-full" />
+            </>
+          ) : keys.length === 0 ? (
+            <EmptyState
+              title="No API keys yet"
+              description="Generate your first key to start authenticating partner integrations."
+              action={
+                <button
+                  onClick={() => setIsCreating(true)}
+                  className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-semibold"
+                >
+                  Generate key
+                </button>
+              }
+            />
+          ) : (
+            keys.map((k) => (
+              <div key={k.id} className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/30 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-xs text-on-surface">{k.name}</span>
+                    <span className={`px-2 py-0.2 rounded-full text-[10px] font-label-caps font-bold ${
+                      k.isActive ? 'bg-tertiary/10 text-tertiary' : 'bg-surface-variant text-on-surface-variant'
+                    }`}>
+                      {k.isActive ? 'ACTIVE' : 'REVOKED'}
                     </span>
-                    <span>{copiedId === k.id ? 'Copied!' : 'Copy'}</span>
-                  </button>
+                    <span className="px-1.5 py-0.2 rounded bg-surface-container-lowest text-[10px] font-mono border border-outline-variant/40 text-on-surface-variant">
+                      {k.type}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <code className="font-mono-sm text-xs bg-surface-container-lowest px-2 py-1 rounded border border-outline-variant/40 text-primary">
+                      {k.key}
+                    </code>
+                    <button
+                      onClick={() => handleCopy(k.id, k.key)}
+                      className="p-1 rounded hover:bg-surface-container text-on-surface-variant text-xs flex items-center gap-1 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">
+                        {copiedId === k.id ? 'check' : 'content_copy'}
+                      </span>
+                      <span>{copiedId === k.id ? 'Copied!' : 'Copy'}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-4 text-xs font-mono-sm text-on-surface-variant">
-                <div>
-                  <span className="block text-[10px] text-on-surface-variant uppercase">Rate Limit</span>
-                  <span className="text-on-surface font-semibold">{k.rateLimitPerMin?.toLocaleString() || 1000} req / min</span>
-                </div>
-                <div>
-                  <span className="block text-[10px] text-on-surface-variant uppercase">Created</span>
-                  <span className="text-on-surface">{new Date(k.createdAt).toLocaleDateString()}</span>
-                </div>
-                {k.id !== 'key_pilot_01' && (
+                <div className="flex items-center gap-4 text-xs font-mono-sm text-on-surface-variant">
+                  <div>
+                    <span className="block text-[10px] text-on-surface-variant uppercase">Rate Limit</span>
+                    <span className="text-on-surface font-semibold">{k.rateLimitPerMin?.toLocaleString() || 1000} req / min</span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-on-surface-variant uppercase">Created</span>
+                    <span className="text-on-surface">{k.createdAt ? new Date(k.createdAt).toLocaleDateString() : '—'}</span>
+                  </div>
                   <button
                     onClick={() => handleRevoke(k.id)}
                     disabled={deleteApiKeyMutation.isPending}
-                    className="px-2.5 py-1 rounded bg-surface-container-lowest border border-outline-variant/40 hover:bg-error-container hover:text-on-error-container text-error transition-colors text-xs font-medium cursor-pointer"
+                    className={`px-2.5 py-1 rounded border text-xs font-medium transition-colors cursor-pointer disabled:opacity-60 ${
+                      confirmRevokeId === k.id
+                        ? 'bg-error text-on-error border-error font-bold'
+                        : 'bg-surface-container-lowest border-outline-variant/40 hover:bg-error-container hover:text-on-error-container text-error'
+                    }`}
                   >
-                    Revoke
+                    {confirmRevokeId === k.id ? 'Click again to confirm revoke' : 'Revoke'}
                   </button>
-                )}
+                </div>
               </div>
-            </div>
-          ))}
+            ))
+          )}
         </div>
       </div>
 
@@ -185,7 +249,7 @@ export default function ApiKeysPage() {
         <pre className="p-4 rounded-lg bg-[#0b1424] text-slate-200 font-mono-sm text-xs overflow-x-auto">
 {`curl -X POST http://localhost:3001/api/v1/locations \\
   -H "Content-Type: application/json" \\
-  -H "x-api-key: ${activeKey}" \\
+  -H "x-api-key: <your-key>" \\
   -d '{
     "latitude": 6.4474,
     "longitude": 3.4731,

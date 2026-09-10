@@ -1,10 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsEnum,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 
@@ -38,6 +41,7 @@ export class RecordDeliveryOutcomeDto {
   })
   @IsInt()
   @Min(0)
+  @Max(50, { message: 'Call attempts must be at most 50.' })
   callAttempts!: number;
 
   @ApiPropertyOptional({
@@ -45,7 +49,12 @@ export class RecordDeliveryOutcomeDto {
     enum: DeliveryFailureReasonDto,
     example: DeliveryFailureReasonDto.COULD_NOT_LOCATE_ADDRESS,
   })
-  @IsEnum(DeliveryFailureReasonDto)
+  @ApiPropertyOptional({
+    description: 'Reason if the delivery attempt failed (required when status is FAILED, must be empty otherwise)',
+    enum: DeliveryFailureReasonDto,
+    example: DeliveryFailureReasonDto.COULD_NOT_LOCATE_ADDRESS,
+  })
+  @IsEnum(DeliveryFailureReasonDto, { message: 'Failure reason must be a valid delivery failure reason.' })
   @IsOptional()
   failureReason?: DeliveryFailureReasonDto;
 
@@ -55,6 +64,7 @@ export class RecordDeliveryOutcomeDto {
   })
   @IsInt()
   @Min(0)
+  @Max(1440, { message: 'Transit duration must be at most 1440 minutes (24h).' })
   @IsOptional()
   transitDurationMinutes?: number;
 
@@ -63,6 +73,8 @@ export class RecordDeliveryOutcomeDto {
     example: 'Gate description made unit easy to find without calls.',
   })
   @IsString()
+  @MaxLength(500)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   notes?: string;
 }

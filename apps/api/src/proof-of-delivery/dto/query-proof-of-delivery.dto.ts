@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 export class QueryProofOfDeliveryDto {
   @ApiPropertyOptional({ default: 20 })
@@ -8,6 +8,7 @@ export class QueryProofOfDeliveryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(100, { message: 'Limit must be at most 100.' })
   limit?: number = 20;
 
   @ApiPropertyOptional({ default: 0 })
@@ -22,7 +23,7 @@ export class QueryProofOfDeliveryDto {
     enum: ['ALL', 'OTP', 'FLAGGED'],
   })
   @IsOptional()
-  @IsString()
+  @IsIn(['ALL', 'OTP', 'FLAGGED'], { message: 'Filter must be ALL, OTP, or FLAGGED.' })
   filterType?: string;
 
   @ApiPropertyOptional({
@@ -30,5 +31,7 @@ export class QueryProofOfDeliveryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   search?: string;
 }

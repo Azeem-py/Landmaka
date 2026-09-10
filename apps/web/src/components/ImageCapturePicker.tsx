@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
+import { uploadMedia } from '@/services/dashboard';
 
 interface ImageCapturePickerProps {
   value?: string;
@@ -18,6 +19,7 @@ export default function ImageCapturePicker({
   const [activeMode, setActiveMode] = useState<'picker' | 'camera'>('picker');
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nativeCameraInputRef = useRef<HTMLInputElement>(null);
@@ -40,18 +42,35 @@ export default function ImageCapturePicker({
     };
   }, []);
 
+  const processAndUploadPhoto = async (dataUrl: string) => {
+    setIsUploading(true);
+    try {
+      const res = await uploadMedia({ data: dataUrl });
+      if (res?.url) {
+        onChange(res.url);
+      } else {
+        onChange(dataUrl);
+      }
+    } catch (err) {
+      console.warn('Direct upload failed, keeping base64 fallback:', err);
+      onChange(dataUrl);
+    } finally {
+      setIsUploading(false);
+      stopCameraStream();
+      setActiveMode('picker');
+    }
+  };
+
   // Handle local file picking (or mobile native camera)
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const result = event.target?.result as string;
       if (result) {
-        onChange(result);
-        stopCameraStream();
-        setActiveMode('picker');
+        await processAndUploadPhoto(result);
       }
     };
     reader.readAsDataURL(file);
@@ -90,7 +109,7 @@ export default function ImageCapturePicker({
   };
 
   // Capture frame from live video feed
-  const capturePhotoFrame = () => {
+  const capturePhotoFrame = async () => {
     if (!videoRef.current) return;
     const video = videoRef.current;
     const canvas = document.createElement('canvas');
@@ -100,9 +119,7 @@ export default function ImageCapturePicker({
     if (ctx) {
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-      onChange(dataUrl);
-      stopCameraStream();
-      setActiveMode('picker');
+      await processAndUploadPhoto(dataUrl);
     }
   };
 

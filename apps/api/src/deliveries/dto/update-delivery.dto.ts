@@ -1,9 +1,13 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsEnum,
   IsInt,
   IsOptional,
   IsString,
+  Matches,
+  Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { DeliveryStatus } from '../../generated/prisma/client.js';
@@ -23,6 +27,8 @@ export class UpdateDeliveryDto {
     example: 'Chinedu Okafor',
   })
   @IsString()
+  @MaxLength(120)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   recipientName?: string;
 
@@ -31,6 +37,8 @@ export class UpdateDeliveryDto {
     example: '+2348020000000',
   })
   @IsString()
+  @Matches(/^\+?[0-9\s-]{7,20}$/, { message: 'Recipient phone must be a valid phone number.' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   recipientPhone?: string;
 
@@ -40,6 +48,7 @@ export class UpdateDeliveryDto {
   })
   @IsInt()
   @Min(0)
+  @Max(50)
   @IsOptional()
   callAttempts?: number;
 
@@ -49,6 +58,7 @@ export class UpdateDeliveryDto {
   })
   @IsInt()
   @Min(0)
+  @Max(1440)
   @IsOptional()
   transitDurationMinutes?: number;
 
@@ -57,6 +67,8 @@ export class UpdateDeliveryDto {
     example: 'Rider assigned and en route to pickup hub.',
   })
   @IsString()
+  @MaxLength(500)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   notes?: string;
 }

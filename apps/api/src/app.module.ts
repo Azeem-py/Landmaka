@@ -13,6 +13,8 @@ import { CorrectionsModule } from './corrections/corrections.module.js';
 import { ApiKeysModule } from './api-keys/api-keys.module.js';
 import { WebhooksModule } from './webhooks/webhooks.module.js';
 import { AdminModule } from './admin/admin.module.js';
+import { UploadsModule } from './uploads/uploads.module.js';
+import { CustomersModule } from './customers/customers.module.js';
 
 @Module({
   imports: [
@@ -28,6 +30,8 @@ import { AdminModule } from './admin/admin.module.js';
     ApiKeysModule,
     WebhooksModule,
     AdminModule,
+    UploadsModule,
+    CustomersModule,
   ],
   controllers: [AppController],
   providers: [AppService],

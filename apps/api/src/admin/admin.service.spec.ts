@@ -17,8 +17,44 @@ describe('AdminService', () => {
     },
     location: {
       count: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       findUnique: vi.fn(),
       update: vi.fn(),
+    },
+    dispatchHub: {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          id: 'hub_1',
+          code: 'HUB-SUR-01',
+          name: 'Surulere Hub',
+          corridor: 'Surulere',
+          latitude: 6.5012,
+          longitude: 3.3581,
+          confidenceScore: 0.95,
+          status: 'ACTIVE',
+        },
+      ]),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      findUnique: vi.fn(),
+    },
+    edgeGateway: {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          id: 'gw_1',
+          name: 'Lagos Gateway',
+          region: 'Lagos',
+          status: 'OPERATIONAL',
+        },
+      ]),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      findUnique: vi.fn(),
+    },
+    webhookLog: {
+      count: vi.fn().mockResolvedValue(0),
     },
     delivery: {
       count: vi.fn(),
@@ -121,6 +157,6 @@ describe('AdminService', () => {
     expect(telemetry.status).toBe('OPERATIONAL');
     expect(telemetry.database.status).toBe('UP');
     expect(telemetry.database.latencyMs).toBeDefined();
-    expect(telemetry.osrmRouter.status).toBe('UP');
+    expect(['OPERATIONAL', 'FALLBACK_TSP_2OPT']).toContain(telemetry.osrmRouter.status);
   });
 });

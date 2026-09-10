@@ -61,12 +61,15 @@ export interface LoginResponse {
     name: string;
     email: string;
     role: string;
-    merchantId: string;
+    merchantId?: string;
   };
   merchant: {
     id: string;
     name: string;
-    slug: string;
+    slug?: string;
+    clientKey?: string;
+    profile?: string;
+    corridor?: string;
   };
   token: string;
 }

@@ -3,30 +3,39 @@
 import React, { useState, useEffect } from 'react';
 import {
   getAdminPricing,
-  saveAdminPricing,
+  updateAdminPricing,
   getAdminBusinesses,
-  INITIAL_INVOICES,
-  appendAdminAuditLog,
+  getAdminInvoices,
   type AdminPricingConfig,
   type AdminInvoiceRecord,
   type AdminBusiness,
-} from '@/lib/admin-data';
+} from '@/services/admin';
 
 export default function AdminFinancesPage() {
-  const [pricing, setPricing] = useState<AdminPricingConfig>(getAdminPricing());
+  const [pricing, setPricing] = useState<AdminPricingConfig>({
+    baseLocationCaptureNgn: 25.0,
+    baseRouteOptimizationStopNgn: 40.0,
+    basePodVerificationNgn: 15.0,
+    starterMonthlyFeeNgn: 35000,
+    growthMonthlyFeeNgn: 95000,
+    enterpriseMonthlyFeeNgn: 280000,
+    bulkDiscountPercentOver10k: 12,
+    bulkDiscountPercentOver50k: 25,
+  });
   const [businesses, setBusinesses] = useState<AdminBusiness[]>([]);
-  const [invoices, setInvoices] = useState<AdminInvoiceRecord[]>(INITIAL_INVOICES);
+  const [invoices, setInvoices] = useState<AdminInvoiceRecord[]>([]);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PAID' | 'PENDING' | 'OVERDUE'>('ALL');
+  const [isLoading, setIsLoading] = useState(true);
 
   // Form states for custom charging configuration
-  const [captureFee, setCaptureFee] = useState(pricing.baseLocationCaptureNgn);
-  const [routingFee, setRoutingFee] = useState(pricing.baseRouteOptimizationStopNgn);
-  const [podFee, setPodFee] = useState(pricing.basePodVerificationNgn);
-  const [starterFee, setStarterFee] = useState(pricing.starterMonthlyFeeNgn);
-  const [growthFee, setGrowthFee] = useState(pricing.growthMonthlyFeeNgn);
-  const [enterpriseFee, setEnterpriseFee] = useState(pricing.enterpriseMonthlyFeeNgn);
-  const [discount10k, setDiscount10k] = useState(pricing.bulkDiscountPercentOver10k);
-  const [discount50k, setDiscount50k] = useState(pricing.bulkDiscountPercentOver50k);
+  const [captureFee, setCaptureFee] = useState(25.0);
+  const [routingFee, setRoutingFee] = useState(40.0);
+  const [podFee, setPodFee] = useState(15.0);
+  const [starterFee, setStarterFee] = useState(35000);
+  const [growthFee, setGrowthFee] = useState(95000);
+  const [enterpriseFee, setEnterpriseFee] = useState(280000);
+  const [discount10k, setDiscount10k] = useState(12);
+  const [discount50k, setDiscount50k] = useState(25);
 
   // Feedback toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -38,12 +47,39 @@ export default function AdminFinancesPage() {
   };
 
   useEffect(() => {
-    setPricing(getAdminPricing());
-    setBusinesses(getAdminBusinesses());
+    const fetchData = async () => {
+      try {
+        setIsLoading(true);
+        const [pricingData, bizData, invoiceData] = await Promise.all([
+          getAdminPricing(),
+          getAdminBusinesses(),
+          getAdminInvoices(),
+        ]);
+        if (pricingData) {
+          setPricing(pricingData);
+          setCaptureFee(pricingData.baseLocationCaptureNgn);
+          setRoutingFee(pricingData.baseRouteOptimizationStopNgn);
+          setPodFee(pricingData.basePodVerificationNgn);
+          setStarterFee(pricingData.starterMonthlyFeeNgn);
+          setGrowthFee(pricingData.growthMonthlyFeeNgn);
+          setEnterpriseFee(pricingData.enterpriseMonthlyFeeNgn);
+          setDiscount10k(pricingData.bulkDiscountPercentOver10k);
+          setDiscount50k(pricingData.bulkDiscountPercentOver50k);
+        }
+        if (bizData) setBusinesses(bizData);
+        if (invoiceData) setInvoices(invoiceData);
+      } catch (err) {
+        console.error('Failed to load finances data from API:', err);
+        showToast('Could not load billing & invoices from API.');
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    fetchData();
   }, []);
 
-  const totalRevenue = businesses.reduce((acc, b) => acc + b.totalSpendNgn, 0);
-  const totalWalletBalances = businesses.reduce((acc, b) => acc + Math.max(0, b.walletBalanceNgn), 0);
+  const totalRevenue = businesses.reduce((acc, b) => acc + (b.totalSpendNgn || 0), 0);
+  const totalWalletBalances = businesses.reduce((acc, b) => acc + Math.max(0, b.walletBalanceNgn || 0), 0);
   const totalOverdueDebt = businesses.reduce((acc, b) => acc + (b.walletBalanceNgn < 0 ? Math.abs(b.walletBalanceNgn) : 0), 0);
   
   // Calculate estimated Monthly Recurring Revenue (MRR) based on tiers
@@ -54,10 +90,42 @@ export default function AdminFinancesPage() {
     return acc + pricing.starterMonthlyFeeNgn;
   }, 0);
 
-  const handleSavePricingConfig = (e: React.FormEvent) => {
+  const breakdownTotals = invoices.reduce(
+    (acc, inv) => {
+      const captures = inv.itemBreakdown?.locationCaptures || 0;
+      const stops = inv.itemBreakdown?.routeStops || 0;
+      const pods = inv.itemBreakdown?.podVerifications || 0;
+      acc.capturesNgn += captures * captureFee;
+      acc.stopsNgn += stops * routingFee;
+      acc.podsNgn += pods * podFee;
+      return acc;
+    },
+    { capturesNgn: 0, stopsNgn: 0, podsNgn: 0 }
+  );
+
+  const totalBreakdownNgn =
+    breakdownTotals.capturesNgn + breakdownTotals.stopsNgn + breakdownTotals.podsNgn;
+
+  const routingPct =
+    totalBreakdownNgn > 0
+      ? Math.round((breakdownTotals.stopsNgn / totalBreakdownNgn) * 100)
+      : 46;
+  const capturePct =
+    totalBreakdownNgn > 0
+      ? Math.round((breakdownTotals.capturesNgn / totalBreakdownNgn) * 100)
+      : 34;
+  const podPct = Math.max(0, 100 - routingPct - capturePct);
+
+  const routingRevenue =
+    totalBreakdownNgn > 0 ? breakdownTotals.stopsNgn : totalRevenue * 0.46;
+  const captureRevenue =
+    totalBreakdownNgn > 0 ? breakdownTotals.capturesNgn : totalRevenue * 0.34;
+  const podRevenue =
+    totalBreakdownNgn > 0 ? breakdownTotals.podsNgn : totalRevenue * 0.20;
+
+  const handleSavePricingConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    const updated: AdminPricingConfig = {
-      ...pricing,
+    const payload = {
       baseLocationCaptureNgn: captureFee,
       baseRouteOptimizationStopNgn: routingFee,
       basePodVerificationNgn: podFee,
@@ -68,19 +136,14 @@ export default function AdminFinancesPage() {
       bulkDiscountPercentOver50k: discount50k,
     };
 
-    setPricing(updated);
-    saveAdminPricing(updated);
-
-    appendAdminAuditLog({
-      adminUser: 'Azeem Sanusi',
-      action: 'GLOBAL_PRICING_UPDATED',
-      targetEntity: 'Platform Charging Engine',
-      details: `Updated Base Rates: Capture ₦${captureFee}, Routing ₦${routingFee}, PoD ₦${podFee}`,
-      ipAddress: '197.210.44.18',
-      level: 'INFO',
-    });
-
-    showToast('Platform charging rates & billing thresholds saved successfully.');
+    try {
+      const saved = await updateAdminPricing(payload);
+      setPricing(saved);
+      showToast('Platform charging rates & billing thresholds saved to database.');
+    } catch (err: any) {
+      console.error('Failed to update pricing:', err);
+      showToast(`Error: ${err?.response?.data?.message || err.message}`);
+    }
   };
 
   const handleResetDefaults = () => {
@@ -92,8 +155,9 @@ export default function AdminFinancesPage() {
     setEnterpriseFee(280000);
     setDiscount10k(12);
     setDiscount50k(25);
-    showToast('Rates reset to standard pilot defaults.');
+    showToast('Rates reset to standard defaults in form (click Save to persist).');
   };
+
 
   const filteredInvoices = invoices.filter((inv) => {
     if (statusFilter === 'ALL') return true;
@@ -411,10 +475,12 @@ export default function AdminFinancesPage() {
               <div className="space-y-1">
                 <div className="flex justify-between text-xs font-mono-sm">
                   <span className="text-on-surface font-medium">OSRM Route Sequencing</span>
-                  <span className="font-bold text-indigo-700">46% (₦2.32M)</span>
+                  <span className="font-bold text-indigo-700">
+                    {routingPct}% (₦{(routingRevenue / 1000000).toFixed(2)}M)
+                  </span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
-                  <div className="h-full bg-indigo-600 rounded-full" style={{ width: '46%' }} />
+                  <div className="h-full bg-indigo-600 rounded-full transition-all" style={{ width: `${routingPct}%` }} />
                 </div>
               </div>
 
@@ -422,10 +488,12 @@ export default function AdminFinancesPage() {
               <div className="space-y-1">
                 <div className="flex justify-between text-xs font-mono-sm">
                   <span className="text-on-surface font-medium">Location Capture (Flow A)</span>
-                  <span className="font-bold text-primary">34% (₦1.72M)</span>
+                  <span className="font-bold text-primary">
+                    {capturePct}% (₦{(captureRevenue / 1000000).toFixed(2)}M)
+                  </span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
-                  <div className="h-full bg-primary rounded-full" style={{ width: '34%' }} />
+                  <div className="h-full bg-primary rounded-full transition-all" style={{ width: `${capturePct}%` }} />
                 </div>
               </div>
 
@@ -433,10 +501,12 @@ export default function AdminFinancesPage() {
               <div className="space-y-1">
                 <div className="flex justify-between text-xs font-mono-sm">
                   <span className="text-on-surface font-medium">Proof of Delivery / OTP</span>
-                  <span className="font-bold text-tertiary">20% (₦1.01M)</span>
+                  <span className="font-bold text-tertiary">
+                    {podPct}% (₦{(podRevenue / 1000000).toFixed(2)}M)
+                  </span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
-                  <div className="h-full bg-tertiary rounded-full" style={{ width: '20%' }} />
+                  <div className="h-full bg-tertiary rounded-full transition-all" style={{ width: `${podPct}%` }} />
                 </div>
               </div>
             </div>
