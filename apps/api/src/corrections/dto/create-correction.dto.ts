@@ -1,11 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
 import {
+  IsIn,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
-  Min,
   Max,
+  MaxLength,
+  Min,
 } from 'class-validator';
 
 export class CreateCorrectionDto {
@@ -14,7 +17,9 @@ export class CreateCorrectionDto {
     example: 'KWK-LOS-9924',
   })
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Delivery reference is required.' })
+  @MaxLength(64)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   deliveryRef: string;
 
   @ApiPropertyOptional({
@@ -23,6 +28,7 @@ export class CreateCorrectionDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(64)
   locationId?: string;
 
   @ApiProperty({
@@ -30,7 +36,9 @@ export class CreateCorrectionDto {
     example: 'Ikeja GRA (Behind Zenith Bank, Isaac John St)',
   })
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Landmark is required.' })
+  @MaxLength(255)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   landmarkText: string;
 
   @ApiPropertyOptional({
@@ -39,6 +47,8 @@ export class CreateCorrectionDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(500)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   originalGate?: string;
 
   @ApiProperty({
@@ -46,7 +56,9 @@ export class CreateCorrectionDto {
     example: 'Blue gate. Small tailor shop right beside gate entrance',
   })
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Reported gate description is required.' })
+  @MaxLength(500)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   reportedGate: string;
 
   @ApiPropertyOptional({
@@ -55,8 +67,10 @@ export class CreateCorrectionDto {
     default: 0,
   })
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   @Min(0)
+  @Max(100000, { message: 'Pin drift must be at most 100000 meters.' })
   pinDriftMeters?: number;
 
   @ApiProperty({
@@ -64,7 +78,9 @@ export class CreateCorrectionDto {
     example: 'Sunday Oladipo',
   })
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Rider name is required.' })
+  @MaxLength(120)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   riderName: string;
 
   @ApiPropertyOptional({
@@ -73,6 +89,7 @@ export class CreateCorrectionDto {
     default: 80,
   })
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   @Min(0)
   @Max(100)
@@ -83,6 +100,8 @@ export class CreateCorrectionDto {
     enum: ['GATE_CONFLICT', 'PIN_DRIFT_ALERT', 'CONFIRMATION'],
   })
   @IsOptional()
-  @IsString()
+  @IsIn(['GATE_CONFLICT', 'PIN_DRIFT_ALERT', 'CONFIRMATION'], {
+    message: 'Type must be GATE_CONFLICT, PIN_DRIFT_ALERT, or CONFIRMATION.',
+  })
   type?: 'GATE_CONFLICT' | 'PIN_DRIFT_ALERT' | 'CONFIRMATION';
 }

@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { logoutMerchant } from '@/services/onboarding';
+import { getAdminBusinesses, getPlatformLockdown, setPlatformLockdown } from '@/services/admin';
 
 export default function AdminLayout({
   children,
@@ -10,8 +12,97 @@ export default function AdminLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [emergencyModalOpen, setEmergencyModalOpen] = useState(false);
   const [emergencyActive, setEmergencyActive] = useState(false);
+  const [isTogglingLockdown, setIsTogglingLockdown] = useState(false);
+  const [userName, setUserName] = useState('System Admin');
+  const [tenantCount, setTenantCount] = useState<number | null>(null);
+  const [isAuthorized, setIsAuthorized] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const token = localStorage.getItem('lm_token');
+      const role = localStorage.getItem('lm_role')?.toUpperCase();
+      const cachedUser = localStorage.getItem('lm_user');
+
+      if (cachedUser) {
+        try {
+          const parsed = JSON.parse(cachedUser);
+          if (parsed.name) setUserName(parsed.name);
+        } catch {}
+      }
+
+      if (!token) {
+        router.replace('/login?redirect=' + encodeURIComponent(pathname));
+        return;
+      }
+
+      if (role !== 'ADMIN' && role !== 'SUPERADMIN') {
+        router.replace('/dashboard?unauthorized=admin_only');
+        return;
+      }
+
+      setIsAuthorized(true);
+
+      getAdminBusinesses()
+        .then((bizs) => {
+          if (bizs) setTenantCount(bizs.filter((b) => b.status === 'ACTIVE').length);
+        })
+        .catch(() => {});
+
+      getPlatformLockdown()
+        .then((res) => {
+          if (res) setEmergencyActive(res.isLockdownActive);
+        })
+        .catch(() => {});
+    }
+  }, [pathname, router]);
+
+  const handleToggleLockdown = async () => {
+    setIsTogglingLockdown(true);
+    try {
+      const targetState = !emergencyActive;
+      const res = await setPlatformLockdown(
+        targetState,
+        targetState
+          ? 'Emergency throttle engaged from Mission Control'
+          : 'Normal throughput restored from Mission Control'
+      );
+      setEmergencyActive(res.isLockdownActive);
+      setEmergencyModalOpen(false);
+    } catch (err) {
+      console.error('Failed to toggle emergency lockdown:', err);
+    } finally {
+      setIsTogglingLockdown(false);
+    }
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && searchQuery.trim()) {
+      router.push(`/admin/businesses?search=${encodeURIComponent(searchQuery.trim())}`);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logoutMerchant();
+    } catch {}
+    router.push('/login');
+  };
 
   const isNavActive = (href: string) => {
     if (href === '/admin') {
@@ -19,6 +110,17 @@ export default function AdminLayout({
     }
     return pathname.startsWith(href);
   };
+
+  if (!isAuthorized) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="flex flex-col items-center gap-2">
+          <div className="w-8 h-8 border-3 border-indigo-600/20 border-t-indigo-600 rounded-full animate-spin"></div>
+          <span className="text-xs text-on-surface-variant font-mono-sm">Verifying administrator credentials...</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background font-body-md text-on-surface antialiased">
@@ -155,28 +257,21 @@ export default function AdminLayout({
           </div>
         </div>
 
-        {/* Sidebar Footer — Minimal Single-Line Node Telemetry */}
-        <div className="px-4 py-2.5 border-t border-outline-variant/30 flex items-center justify-between text-on-surface-variant">
-          <div className="flex items-center gap-2 text-[11px] font-mono-sm">
-            <span className="w-1.5 h-1.5 rounded-full bg-tertiary"></span>
-            <span>lag-core-01</span>
-          </div>
-          <span className="text-[10px] font-mono-sm text-on-surface-variant/60">OSRM 14ms</span>
+        {/* Sidebar Footer */}
+        <div className="px-4 py-2.5 border-t border-outline-variant/30 flex items-center justify-between text-on-surface-variant/60 text-[11px]">
+          <span>Landmaka Admin</span>
+          <span className="font-mono-sm text-[10px]">v1.0</span>
         </div>
       </aside>
 
       {/* Main Container with Top App Bar */}
       <div className="pl-sidebar-expanded">
         <header className="fixed top-0 left-sidebar-expanded right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/40 z-40 px-6 flex items-center justify-between gap-6">
-          {/* Left: Pilot Status & Global Scope */}
+          {/* Left: Role Scope */}
           <div className="flex items-center gap-3 shrink-0">
             <div className="flex items-center gap-2 px-3 py-1 bg-slate-900 text-white rounded-lg shadow-xs">
               <span className="material-symbols-outlined text-[16px] text-indigo-400">admin_panel_settings</span>
               <span className="font-body-sm font-semibold text-[12px] tracking-wide">PLATFORM SUPERADMIN</span>
-            </div>
-            <div className="hidden sm:flex items-center gap-1.5 text-xs text-on-surface-variant font-mono-sm">
-              <span className="w-1.5 h-1.5 rounded-full bg-tertiary"></span>
-              <span>Lagos Metro Master Node (LOS)</span>
             </div>
           </div>
 
@@ -185,6 +280,10 @@ export default function AdminLayout({
             <div className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/30 text-on-surface-variant focus-within:border-indigo-600 focus-within:bg-surface-container-lowest transition-colors">
               <span className="material-symbols-outlined text-[16px]">search</span>
               <input
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={handleSearchKeyDown}
                 className="bg-transparent w-full text-on-surface font-body-sm placeholder:text-on-surface-variant focus:outline-none text-xs"
                 placeholder="Search business, API key prefix, merchant invoice, or rider..."
                 type="text"
@@ -212,21 +311,39 @@ export default function AdminLayout({
               <span>{emergencyActive ? 'EMERGENCY LOCK' : 'Safety Lockdown'}</span>
             </button>
 
+            <Link
+              href="/dashboard"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-medium border border-outline-variant/30 transition-colors"
+              title="Open Operations Dashboard"
+            >
+              <span className="material-symbols-outlined text-[15px]">grid_view</span>
+              <span>Ops Dashboard</span>
+            </Link>
+
             <div className="h-4 w-px bg-outline-variant/60"></div>
 
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-full bg-slate-900 border border-indigo-500 flex items-center justify-center text-indigo-300 font-bold text-xs">
-                AS
+                {userName.charAt(0).toUpperCase()}
               </div>
-              <div className="flex flex-col text-left">
+              <div className="flex flex-col text-left hidden sm:flex">
                 <span className="font-body-sm text-[12px] font-semibold text-on-surface leading-tight">
-                  Sanusi Azeem
+                  {userName}
                 </span>
                 <span className="font-mono-sm text-[9px] text-indigo-600 font-bold leading-tight">
                   Super Administrator
                 </span>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex items-center gap-1 p-1.5 rounded-lg hover:bg-error-container/30 text-error text-xs font-medium transition-colors cursor-pointer"
+              title="Sign Out"
+            >
+              <span className="material-symbols-outlined text-[18px]">logout</span>
+            </button>
           </div>
         </header>
 
@@ -267,7 +384,9 @@ export default function AdminLayout({
               </div>
               <div className="flex justify-between">
                 <span>Active Merchants Protected:</span>
-                <span className="font-semibold text-on-surface">6 Tenants</span>
+                <span className="font-semibold text-on-surface">
+                  {tenantCount !== null ? `${tenantCount} Active Tenants` : 'All Active Tenants'}
+                </span>
               </div>
             </div>
 
@@ -279,17 +398,19 @@ export default function AdminLayout({
                 Close
               </button>
               <button
-                onClick={() => {
-                  setEmergencyActive(!emergencyActive);
-                  setEmergencyModalOpen(false);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold text-white shadow-xs ${
+                disabled={isTogglingLockdown}
+                onClick={handleToggleLockdown}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold text-white shadow-xs transition-all disabled:opacity-60 ${
                   emergencyActive
                     ? 'bg-tertiary hover:bg-tertiary-container'
                     : 'bg-error hover:bg-red-700'
                 }`}
               >
-                {emergencyActive ? 'Deactivate Lockdown' : 'Engage Emergency Lockdown'}
+                {isTogglingLockdown
+                  ? 'Updating Safety State...'
+                  : emergencyActive
+                  ? 'Deactivate Lockdown'
+                  : 'Engage Emergency Lockdown'}
               </button>
             </div>
           </div>

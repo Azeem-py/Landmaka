@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 export class CreateApiKeyDto {
   @ApiProperty({
@@ -7,7 +8,9 @@ export class CreateApiKeyDto {
     example: 'Pilot Mobile App Key',
   })
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Key name is required.' })
+  @MaxLength(80, { message: 'Key name must be at most 80 characters.' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   name: string;
 
   @ApiPropertyOptional({
@@ -16,7 +19,7 @@ export class CreateApiKeyDto {
     default: 'SECRET',
   })
   @IsOptional()
-  @IsString()
+  @IsIn(['SECRET', 'PUBLIC'], { message: 'Type must be SECRET or PUBLIC.' })
   type?: 'SECRET' | 'PUBLIC';
 
   @ApiPropertyOptional({
@@ -25,7 +28,9 @@ export class CreateApiKeyDto {
     default: 1000,
   })
   @IsOptional()
-  @IsNumber()
+  @Type(() => Number)
+  @IsInt()
   @Min(10)
+  @Max(10000, { message: 'Rate limit must be at most 10000 requests per minute.' })
   rateLimitPerMin?: number;
 }

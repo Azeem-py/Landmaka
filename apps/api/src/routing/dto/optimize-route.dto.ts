@@ -1,14 +1,17 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsDefined,
   IsLatitude,
   IsLongitude,
   IsNotEmpty,
   IsOptional,
   IsString,
+  MaxLength,
   ValidateNested,
 } from 'class-validator';
 
@@ -32,6 +35,8 @@ export class RoutePointDto {
     example: 'Ikeja Dispatch Hub',
   })
   @IsString()
+  @MaxLength(120)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   label?: string;
 }
@@ -43,6 +48,7 @@ export class RouteStopDto {
   })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(64)
   id!: string;
 
   @ApiPropertyOptional({
@@ -50,6 +56,7 @@ export class RouteStopDto {
     example: 'cm123abc456',
   })
   @IsString()
+  @MaxLength(64)
   @IsOptional()
   locationId?: string;
 
@@ -72,6 +79,8 @@ export class RouteStopDto {
     example: 'Emeka Okonkwo - Lekki Drop',
   })
   @IsString()
+  @MaxLength(120)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   label?: string;
 
@@ -80,6 +89,8 @@ export class RouteStopDto {
     example: 'Opposite FCMB, black gate, Flat 4B',
   })
   @IsString()
+  @MaxLength(500)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   notes?: string;
 }
@@ -89,6 +100,7 @@ export class OptimizeRouteDto {
     description: 'Starting location (rider start position or warehouse/hub)',
     type: RoutePointDto,
   })
+  @IsDefined({ message: 'Route origin is required.' })
   @ValidateNested()
   @Type(() => RoutePointDto)
   origin!: RoutePointDto;
@@ -98,7 +110,8 @@ export class OptimizeRouteDto {
     type: [RouteStopDto],
   })
   @IsArray()
-  @ArrayMinSize(1)
+  @ArrayMinSize(1, { message: 'Select at least one stop to optimize.' })
+  @ArrayMaxSize(50, { message: 'Route optimization supports at most 50 stops per request.' })
   @ValidateNested({ each: true })
   @Type(() => RouteStopDto)
   stops!: RouteStopDto[];
@@ -116,6 +129,8 @@ export class OptimizeRouteDto {
     description: 'Whether the rider must return to the origin after completing all deliveries',
     default: false,
   })
+  @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value))
+  @Type(() => Boolean)
   @IsBoolean()
   @IsOptional()
   roundTrip?: boolean = false;

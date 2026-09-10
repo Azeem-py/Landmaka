@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsEnum,
   IsLatitude,
@@ -7,6 +8,8 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  Matches,
+  MaxLength,
 } from 'class-validator';
 
 export enum LocationCreatorDto {
@@ -36,7 +39,9 @@ export class CreateLocationDto {
     example: 'Directly opposite FCMB Bank, off Admiralty Way, Lekki Phase 1',
   })
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Landmark description is required.' })
+  @MaxLength(255, { message: 'Landmark must be at most 255 characters.' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   landmarkText!: string;
 
   @ApiPropertyOptional({
@@ -45,6 +50,8 @@ export class CreateLocationDto {
     example: 'Black electric sliding gate with spikes, intercom on pillar',
   })
   @IsString()
+  @MaxLength(500, { message: 'Gate description must be at most 500 characters.' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   gateDescription?: string;
 
@@ -54,6 +61,8 @@ export class CreateLocationDto {
     example: 'Driveway on left, walk past car park to rear white duplex, Flat 4B',
   })
   @IsString()
+  @MaxLength(255, { message: 'Unit path must be at most 255 characters.' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   unitPath?: string;
 
@@ -63,7 +72,8 @@ export class CreateLocationDto {
     example:
       'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80',
   })
-  @IsUrl()
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true }, { message: 'Photo must be a valid http(s) URL.' })
+  @MaxLength(2048)
   @IsOptional()
   photoUrl?: string;
 
@@ -72,6 +82,8 @@ export class CreateLocationDto {
     example: 'Emeka Okonkwo',
   })
   @IsString()
+  @MaxLength(120)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   contactName?: string;
 
@@ -80,6 +92,8 @@ export class CreateLocationDto {
     example: '+2348033334444',
   })
   @IsString()
+  @Matches(/^\+?[0-9\s-]{7,20}$/, { message: 'Contact phone must be a valid phone number.' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   contactPhone?: string;
 

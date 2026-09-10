@@ -3,16 +3,19 @@
 import React, { useState, useEffect } from 'react';
 import {
   getAdminApiKeys,
-  saveAdminApiKeys,
+  createAdminApiKey,
+  rotateAdminApiKey,
+  updateAdminApiKeyRateLimit,
+  updateAdminApiKeyStatus,
   getAdminBusinesses,
-  appendAdminAuditLog,
   type AdminApiKeyRecord,
   type AdminBusiness,
-} from '@/lib/admin-data';
+} from '@/services/admin';
 
 export default function AdminApiKeysPage() {
   const [keys, setKeys] = useState<AdminApiKeyRecord[]>([]);
   const [businesses, setBusinesses] = useState<AdminBusiness[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'REVOKED'>('ALL');
 
@@ -32,11 +35,28 @@ export default function AdminApiKeysPage() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  const loadData = async () => {
+    try {
+      setIsLoading(true);
+      const [fetchedKeys, fetchedBizs] = await Promise.all([
+        getAdminApiKeys(),
+        getAdminBusinesses(),
+      ]);
+      setKeys(fetchedKeys || []);
+      setBusinesses(fetchedBizs || []);
+      if (fetchedBizs && fetchedBizs.length > 0 && !selectedBizId) {
+        setSelectedBizId(fetchedBizs[0].id);
+      }
+    } catch (err: any) {
+      console.error('Failed to load API keys:', err);
+      showToast('Could not load keys from backend.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   useEffect(() => {
-    setKeys(getAdminApiKeys());
-    const bizs = getAdminBusinesses();
-    setBusinesses(bizs);
-    if (bizs.length > 0) setSelectedBizId(bizs[0].id);
+    loadData();
   }, []);
 
   const filteredKeys = keys.filter((k) => {
@@ -49,126 +69,79 @@ export default function AdminApiKeysPage() {
   });
 
   // Revoke Key Handler
-  const handleConfirmRevoke = () => {
+  const handleConfirmRevoke = async () => {
     if (!revokeModalKey) return;
-    const updated = keys.map((k) =>
-      k.id === revokeModalKey.id ? { ...k, status: 'REVOKED' as const } : k
-    );
-    setKeys(updated);
-    saveAdminApiKeys(updated);
-
-    appendAdminAuditLog({
-      adminUser: 'Azeem Sanusi',
-      action: 'API_KEY_REVOKED',
-      targetEntity: `${revokeModalKey.maskedKey} (${revokeModalKey.businessName})`,
-      details: `Revoked API key: ${revokeModalKey.label}`,
-      ipAddress: '197.210.44.18',
-      level: 'WARN',
-    });
-
-    showToast(`Revoked key: ${revokeModalKey.maskedKey}`);
-    setRevokeModalKey(null);
+    try {
+      await updateAdminApiKeyStatus(revokeModalKey.id, 'REVOKED');
+      setKeys((prev) =>
+        prev.map((k) =>
+          k.id === revokeModalKey.id ? { ...k, status: 'REVOKED' as const } : k
+        )
+      );
+      showToast(`Revoked key: ${revokeModalKey.maskedKey}`);
+    } catch (err: any) {
+      console.error('Failed to revoke key:', err);
+      showToast(`Error revoking key: ${err?.response?.data?.message || err.message}`);
+    } finally {
+      setRevokeModalKey(null);
+    }
   };
 
   // Rotate Key Handler
-  const handleRotateKey = (keyRecord: AdminApiKeyRecord) => {
-    const randomSuffix = Math.random().toString(36).substring(2, 6);
-    const newPrefix = `lm_live_${keyRecord.businessId.replace('biz_', '')}_${Math.floor(1000 + Math.random() * 9000)}`;
-    const rotatedKey: AdminApiKeyRecord = {
-      id: `key_${Date.now()}`,
-      keyPrefix: newPrefix,
-      maskedKey: `${newPrefix}••••••••••••${randomSuffix}`,
-      businessId: keyRecord.businessId,
-      businessName: keyRecord.businessName,
-      label: `${keyRecord.label} (Rotated)`,
-      environment: keyRecord.environment,
-      status: 'ACTIVE',
-      rateLimitPerMin: keyRecord.rateLimitPerMin,
-      lastUsedAt: 'Just now',
-      createdAt: 'Just now',
-    };
-
-    // Mark previous as revoked and add new key
-    const updated = keys.map((k) =>
-      k.id === keyRecord.id ? { ...k, status: 'REVOKED' as const } : k
-    );
-    const finalKeys = [rotatedKey, ...updated];
-    setKeys(finalKeys);
-    saveAdminApiKeys(finalKeys);
-
-    appendAdminAuditLog({
-      adminUser: 'Azeem Sanusi',
-      action: 'API_KEY_ROTATED',
-      targetEntity: `${keyRecord.businessName}`,
-      details: `Rotated key ${keyRecord.maskedKey} -> ${rotatedKey.maskedKey}`,
-      ipAddress: '197.210.44.18',
-      level: 'INFO',
-    });
-
-    showToast(`Key rotated for ${keyRecord.businessName}. New token active.`);
+  const handleRotateKey = async (keyRecord: AdminApiKeyRecord) => {
+    try {
+      await rotateAdminApiKey(keyRecord.id);
+      showToast(`Key rotated for ${keyRecord.businessName}. New token active.`);
+      await loadData();
+    } catch (err: any) {
+      console.error('Failed to rotate key:', err);
+      showToast(`Error rotating key: ${err?.response?.data?.message || err.message}`);
+    }
   };
 
   // Adjust Rate Limit
-  const handleSaveRateLimit = () => {
+  const handleSaveRateLimit = async () => {
     if (!rateLimitModalKey) return;
-    const updated = keys.map((k) =>
-      k.id === rateLimitModalKey.id ? { ...k, rateLimitPerMin: newRateLimit } : k
-    );
-    setKeys(updated);
-    saveAdminApiKeys(updated);
-
-    appendAdminAuditLog({
-      adminUser: 'Azeem Sanusi',
-      action: 'RATE_LIMIT_MODIFIED',
-      targetEntity: `${rateLimitModalKey.maskedKey}`,
-      details: `Adjusted throughput to ${newRateLimit} req/min`,
-      ipAddress: '197.210.44.18',
-      level: 'INFO',
-    });
-
-    showToast(`Updated rate limit to ${newRateLimit} req/min`);
-    setRateLimitModalKey(null);
+    try {
+      await updateAdminApiKeyRateLimit(rateLimitModalKey.id, newRateLimit);
+      setKeys((prev) =>
+        prev.map((k) =>
+          k.id === rateLimitModalKey.id ? { ...k, rateLimitPerMin: newRateLimit } : k
+        )
+      );
+      showToast(`Updated rate limit to ${newRateLimit} req/min`);
+    } catch (err: any) {
+      console.error('Failed to update rate limit:', err);
+      showToast(`Error: ${err?.response?.data?.message || err.message}`);
+    } finally {
+      setRateLimitModalKey(null);
+    }
   };
 
   // Provision New Key
-  const handleProvisionKey = (e: React.FormEvent) => {
+  const handleProvisionKey = async (e: React.FormEvent) => {
     e.preventDefault();
     const biz = businesses.find((b) => b.id === selectedBizId);
     if (!biz) return;
 
-    const randomSuffix = Math.random().toString(36).substring(2, 6);
-    const prefix = `lm_${newKeyEnv === 'production' ? 'live' : 'test'}_${biz.slug.substring(0, 4)}_${Math.floor(1000 + Math.random() * 9000)}`;
-    const newRecord: AdminApiKeyRecord = {
-      id: `key_${Date.now()}`,
-      keyPrefix: prefix,
-      maskedKey: `${prefix}••••••••••••${randomSuffix}`,
-      businessId: biz.id,
-      businessName: biz.name,
-      label: newKeyLabel || 'Primary Integration Key',
-      environment: newKeyEnv,
-      status: 'ACTIVE',
-      rateLimitPerMin: biz.rateLimitPerMin,
-      lastUsedAt: 'Never',
-      createdAt: 'Just now',
-    };
+    try {
+      await createAdminApiKey({
+        businessId: biz.id,
+        label: newKeyLabel || 'Primary Integration Key',
+        environment: newKeyEnv,
+        rateLimitPerMin: biz.rateLimitPerMin || 1000,
+      });
 
-    const updated = [newRecord, ...keys];
-    setKeys(updated);
-    saveAdminApiKeys(updated);
-
-    appendAdminAuditLog({
-      adminUser: 'Azeem Sanusi',
-      action: 'API_KEY_PROVISIONED',
-      targetEntity: `${biz.name}`,
-      details: `Provisioned new ${newKeyEnv} key: ${newRecord.maskedKey}`,
-      ipAddress: '197.210.44.18',
-      level: 'INFO',
-    });
-
-    showToast(`Provisioned new key for ${biz.name}`);
-    setNewKeyModalOpen(false);
-    setNewKeyLabel('');
+      showToast(`Provisioned new [${newKeyEnv}] key for ${biz.name}`);
+      setNewKeyModalOpen(false);
+      setNewKeyLabel('');
+      await loadData();
+    } catch (err: any) {
+      console.error('Failed to provision key:', err);
+      showToast(`Error: ${err?.response?.data?.message || err.message}`);
+    }
   };
+
 
   return (
     <div className="p-space-lg space-y-space-lg">

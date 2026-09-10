@@ -3,13 +3,14 @@
 import React, { useState, useEffect } from 'react';
 import {
   getAdminCorrections,
-  saveAdminCorrections,
-  appendAdminAuditLog,
+  approveAdminCorrection,
+  rejectAdminCorrection,
   type AdminCorrectionItem,
-} from '@/lib/admin-data';
+} from '@/services/admin';
 
 export default function AdminCorrectionsReviewPage() {
   const [corrections, setCorrections] = useState<AdminCorrectionItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'>('PENDING_REVIEW');
   const [selectedItem, setSelectedItem] = useState<AdminCorrectionItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -19,8 +20,21 @@ export default function AdminCorrectionsReviewPage() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  const loadCorrections = async () => {
+    try {
+      setIsLoading(true);
+      const data = await getAdminCorrections();
+      setCorrections(data || []);
+    } catch (err: any) {
+      console.error('Failed to load corrections:', err);
+      showToast('Could not load corrections queue from API.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   useEffect(() => {
-    setCorrections(getAdminCorrections());
+    loadCorrections();
   }, []);
 
   const filteredItems = corrections.filter((c) => {
@@ -28,45 +42,34 @@ export default function AdminCorrectionsReviewPage() {
     return c.status === statusFilter;
   });
 
-  const handleApprove = (item: AdminCorrectionItem) => {
-    const updated = corrections.map((c) =>
-      c.id === item.id ? { ...c, status: 'APPROVED' as const } : c
-    );
-    setCorrections(updated);
-    saveAdminCorrections(updated);
-
-    appendAdminAuditLog({
-      adminUser: 'Azeem Sanusi',
-      action: 'CORRECTION_APPROVED',
-      targetEntity: `${item.landmarkText} (${item.trackingRef})`,
-      details: `Superadmin approved rider correction. Location promoted to TRUSTED with updated coordinates.`,
-      ipAddress: '197.210.44.18',
-      level: 'INFO',
-    });
-
-    showToast(`Approved correction for ${item.trackingRef}. Address updated.`);
-    if (selectedItem?.id === item.id) setSelectedItem(null);
+  const handleApprove = async (item: AdminCorrectionItem) => {
+    try {
+      await approveAdminCorrection(item.id);
+      setCorrections((prev) =>
+        prev.map((c) => (c.id === item.id ? { ...c, status: 'APPROVED' as const } : c))
+      );
+      showToast(`Approved correction for ${item.trackingRef}. Address updated.`);
+      if (selectedItem?.id === item.id) setSelectedItem(null);
+    } catch (err: any) {
+      console.error('Failed to approve correction:', err);
+      showToast(`Error approving: ${err?.response?.data?.message || err.message}`);
+    }
   };
 
-  const handleReject = (item: AdminCorrectionItem) => {
-    const updated = corrections.map((c) =>
-      c.id === item.id ? { ...c, status: 'REJECTED' as const } : c
-    );
-    setCorrections(updated);
-    saveAdminCorrections(updated);
-
-    appendAdminAuditLog({
-      adminUser: 'Azeem Sanusi',
-      action: 'CORRECTION_REJECTED',
-      targetEntity: `${item.landmarkText} (${item.trackingRef})`,
-      details: `Superadmin rejected suspicious correction (${item.driftMeters}m drift). Original pin retained.`,
-      ipAddress: '197.210.44.18',
-      level: 'WARN',
-    });
-
-    showToast(`Rejected correction for ${item.trackingRef}. Original pin preserved.`);
-    if (selectedItem?.id === item.id) setSelectedItem(null);
+  const handleReject = async (item: AdminCorrectionItem) => {
+    try {
+      await rejectAdminCorrection(item.id);
+      setCorrections((prev) =>
+        prev.map((c) => (c.id === item.id ? { ...c, status: 'REJECTED' as const } : c))
+      );
+      showToast(`Rejected correction for ${item.trackingRef}. Original pin preserved.`);
+      if (selectedItem?.id === item.id) setSelectedItem(null);
+    } catch (err: any) {
+      console.error('Failed to reject correction:', err);
+      showToast(`Error rejecting: ${err?.response?.data?.message || err.message}`);
+    }
   };
+
 
   return (
     <div className="p-space-lg space-y-space-lg">

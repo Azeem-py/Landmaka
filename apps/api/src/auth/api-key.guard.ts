@@ -49,7 +49,41 @@ export class ApiKeyGuard implements CanActivate {
         );
       }
 
+      // Update lastUsedAt asynchronously without blocking request
+      this.prisma.apiKey
+        .updateMany({
+          where: { key: trimmedKey },
+          data: { lastUsedAt: new Date() },
+        })
+        .catch(() => {});
+
+      // Check emergency lockdown policy
+      const pricing = await this.prisma.platformPricing.findFirst({
+        select: { isLockdownActive: true, emergencyRateLimitPerMin: true },
+      });
+      if (pricing?.isLockdownActive) {
+        request.isLockdownActive = true;
+        request.effectiveRateLimitPerMin = pricing.emergencyRateLimitPerMin;
+        const res = context.switchToHttp().getResponse();
+        if (res && typeof res.setHeader === 'function') {
+          res.setHeader('X-Platform-Lockdown', 'active');
+          res.setHeader('X-RateLimit-Limit', pricing.emergencyRateLimitPerMin.toString());
+        }
+      }
+
       request.merchant = merchant;
+      // Attach merchant user so request.user has role information
+      const merchantUser = await this.prisma.user.findFirst({
+        where: { merchantId: merchant.id, deletedAt: null },
+      });
+      if (merchantUser) {
+        request.user = merchantUser;
+      } else {
+        request.user = {
+          role: 'BUSINESS',
+          merchantId: merchant.id,
+        };
+      }
       return true;
     }
 
@@ -63,15 +97,17 @@ export class ApiKeyGuard implements CanActivate {
     if (token) {
       try {
         const payload = this.jwtService.verify(token);
-        if (payload?.merchantId) {
+        if (payload?.sub) {
           const user = await this.prisma.user.findUnique({
             where: { id: payload.sub },
             include: { merchant: true },
           });
 
-          if (user && !user.deletedAt && user.merchant) {
+          if (user && !user.deletedAt) {
             request.user = user;
-            request.merchant = user.merchant;
+            if (user.merchant) {
+              request.merchant = user.merchant;
+            }
             return true;
           }
         }

@@ -521,4 +521,46 @@ describe('Onboarding & Dashboard Endpoints (e2e)', () => {
     expect(Array.isArray(listLogsRes.body)).toBe(true);
     expect(listLogsRes.body.length).toBeGreaterThanOrEqual(1);
   });
+
+  it('Role Guarding: rejects BUSINESS role users from accessing /api/v1/admin endpoints with 403 Forbidden', async () => {
+    // 1. Log in as seeded business user
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({
+        email: 'business@apexlogistics.io',
+        password: 'Password123#Secure',
+      })
+      .expect(200);
+
+    expect(loginRes.body.user.role).toBe('BUSINESS');
+    const businessToken = loginRes.body.token;
+
+    // 2. Attempt to access Admin Mission Control with business token -> 403 Forbidden
+    const forbiddenRes = await request(app.getHttpServer())
+      .get('/api/v1/admin/overview')
+      .set('Authorization', `Bearer ${businessToken}`)
+      .expect(403);
+
+    expect(forbiddenRes.body.message).toContain('Access denied');
+
+    // 3. Log in as seeded admin user
+    const adminLoginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({
+        email: 'admin@landmaka.io',
+        password: 'Password123#Secure',
+      })
+      .expect(200);
+
+    expect(adminLoginRes.body.user.role).toBe('ADMIN');
+    const adminToken = adminLoginRes.body.token;
+
+    // 4. Access Admin Mission Control with admin token -> 200 OK
+    const adminRes = await request(app.getHttpServer())
+      .get('/api/v1/admin/overview')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    expect(adminRes.body.metrics).toBeDefined();
+  });
 });

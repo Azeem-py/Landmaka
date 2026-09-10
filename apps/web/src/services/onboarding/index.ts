@@ -42,6 +42,20 @@ export async function loginMerchant(payload: LoginPayload): Promise<LoginRespons
   const { data } = await api.post<LoginResponse>('/api/v1/auth/login', payload);
   if (typeof window !== 'undefined' && data?.token) {
     localStorage.setItem('lm_token', data.token);
+    if (data.user?.role) {
+      localStorage.setItem('lm_role', data.user.role);
+      document.cookie = `lm_role=${data.user.role}; path=/; max-age=604800; SameSite=Lax`;
+    }
+    if (data.merchant?.clientKey) {
+      localStorage.setItem('lm_api_key', data.merchant.clientKey);
+    }
+    if (data.user) {
+      localStorage.setItem('lm_user', JSON.stringify(data.user));
+    }
+    if (data.merchant) {
+      localStorage.setItem('lm_merchant', JSON.stringify(data.merchant));
+    }
+    document.cookie = `lm_token=${data.token}; path=/; max-age=604800; SameSite=Lax`;
   }
   return data;
 }
@@ -51,12 +65,21 @@ export async function loginMerchant(payload: LoginPayload): Promise<LoginRespons
  * POST /api/v1/auth/logout
  */
 export async function logoutMerchant(): Promise<{ message: string }> {
-  const { data } = await api.post<{ message: string }>('/api/v1/auth/logout');
-  if (typeof window !== 'undefined') {
-    localStorage.removeItem('lm_token');
-    localStorage.removeItem('lm_api_key');
+  try {
+    const { data } = await api.post<{ message: string }>('/api/v1/auth/logout');
+    return data;
+  } finally {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('lm_token');
+      localStorage.removeItem('lm_role');
+      localStorage.removeItem('lm_api_key');
+      localStorage.removeItem('lm_user');
+      localStorage.removeItem('lm_merchant');
+      document.cookie = 'lm_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax';
+      document.cookie = 'lm_role=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax';
+      document.cookie = 'access_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax';
+    }
   }
-  return data;
 }
 
 /**

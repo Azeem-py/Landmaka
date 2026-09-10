@@ -1,11 +1,44 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { ValidationPipe, BadRequestException, ValidationError } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
+import path from 'node:path';
+import fs from 'node:fs';
 import { AppModule } from './app.module.js';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+
+function toFieldDetails(errors: ValidationError[], parent = ''): Array<{ field: string; message: string }> {
+  const details: Array<{ field: string; message: string }> = [];
+  for (const err of errors) {
+    const field = parent ? `${parent}.${err.property}` : err.property;
+    if (err.constraints) {
+      for (const message of Object.values(err.constraints)) {
+        details.push({ field, message });
+      }
+    }
+    if (err.children?.length) {
+      details.push(...toFieldDetails(err.children, field));
+    }
+  }
+  return details;
+}
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // Serve uploaded assets statically via native NestExpressApplication API
+  const uploadsDir = path.resolve(process.cwd(), 'uploads');
+  if (!fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+  }
+  app.useStaticAssets(uploadsDir, { prefix: '/uploads/' });
+
+  // Serve SDK static assets
+  const sdkDir = path.resolve(process.cwd(), 'public', 'sdk');
+  if (fs.existsSync(sdkDir)) {
+    app.useStaticAssets(sdkDir, { prefix: '/sdk/' });
+  }
 
   // Cookie parser middleware for HTTP-only cookies
   app.use(cookieParser());
@@ -19,8 +52,21 @@ async function bootstrap() {
       transformOptions: {
         enableImplicitConversion: true,
       },
+      exceptionFactory: (errors: ValidationError[]) => {
+        const details = toFieldDetails(errors);
+        const message = details.length
+          ? details.map((d) => `${d.field}: ${d.message}`).join(', ')
+          : 'Invalid request data. Please check your input and try again.';
+        return new BadRequestException({
+          code: 'VALIDATION_ERROR',
+          message,
+          details,
+        });
+      },
     }),
   );
+
+  app.useGlobalFilters(new HttpExceptionFilter());
 
   // CORS
   app.enableCors({

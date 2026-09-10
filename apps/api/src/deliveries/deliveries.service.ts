@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateDeliveryDto } from './dto/create-delivery.dto.js';
 import type { UpdateDeliveryDto } from './dto/update-delivery.dto.js';
@@ -23,15 +23,32 @@ export class DeliveriesService {
       notes,
     } = dto;
 
+    const trimmedReference = trackingReference.trim();
+    if (!trimmedReference) {
+      throw new BadRequestException('Tracking reference is required.');
+    }
+
+    if (locationId) {
+      const location = await this.prisma.location.findFirst({
+        where: { id: locationId, merchantId },
+        select: { id: true },
+      });
+      if (!location) {
+        throw new BadRequestException(
+          'The selected location does not exist. Please choose a valid captured location.',
+        );
+      }
+    }
+
     return this.prisma.delivery.create({
       data: {
         merchantId,
-        trackingReference,
+        trackingReference: trimmedReference,
         locationId,
-        recipientName,
-        recipientPhone,
+        recipientName: recipientName?.trim() || undefined,
+        recipientPhone: recipientPhone?.trim() || undefined,
         isBaseline,
-        notes,
+        notes: notes?.trim() || undefined,
         status: 'PENDING',
         dispatchedAt: new Date(),
       },
@@ -58,13 +75,24 @@ export class DeliveriesService {
       throw new NotFoundException(`Delivery with ID ${id} not found.`);
     }
 
+    if (dto.status === 'FAILED' && !dto.failureReason) {
+      throw new BadRequestException(
+        'Failure reason is required when the outcome is FAILED.',
+      );
+    }
+    if (dto.status !== 'FAILED' && dto.failureReason) {
+      throw new BadRequestException(
+        'Failure reason must be empty unless the outcome is FAILED.',
+      );
+    }
+
     return this.prisma.delivery.update({
       where: { id },
       data: {
         status: dto.status,
         callAttempts: dto.callAttempts,
-        failureReason: dto.failureReason || null,
-        transitDurationMinutes: dto.transitDurationMinutes || null,
+        failureReason: dto.status === 'FAILED' ? dto.failureReason || null : null,
+        transitDurationMinutes: dto.transitDurationMinutes ?? null,
         notes: dto.notes ? `${existing.notes ? existing.notes + ' | ' : ''}${dto.notes}` : existing.notes,
         completedAt: new Date(),
       },

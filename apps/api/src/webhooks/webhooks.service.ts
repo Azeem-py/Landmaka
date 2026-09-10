@@ -61,21 +61,53 @@ export class WebhooksService {
     }
 
     const event = dto.event || 'delivery.delivered';
+
+    // Support custom payload from caller, or dynamically build using merchant's real data
+    let eventData: Record<string, any> = dto.customPayload || {};
+
+    if (!dto.customPayload || Object.keys(dto.customPayload).length === 0) {
+      const [latestDelivery, latestLocation, defaultHub] = await Promise.all([
+        this.prisma.delivery.findFirst({
+          where: { merchantId },
+          orderBy: { createdAt: 'desc' },
+          include: { location: true },
+        }),
+        this.prisma.location.findFirst({
+          where: { merchantId },
+          orderBy: { createdAt: 'desc' },
+        }),
+        this.prisma.dispatchHub.findFirst({
+          where: merchant?.corridor ? { corridor: merchant.corridor } : undefined,
+        }),
+      ]);
+
+      const defaultLat = defaultHub?.latitude ?? 6.5244;
+      const defaultLng = defaultHub?.longitude ?? 3.3792;
+
+      eventData = {
+        trackingReference: latestDelivery?.trackingReference || `LM-${merchant?.slug?.toUpperCase() || 'TEST'}-${Date.now().toString().slice(-4)}`,
+        status: latestDelivery?.status || 'DELIVERED',
+        latitude: latestDelivery?.location?.latitude || latestLocation?.latitude || defaultLat,
+        longitude: latestDelivery?.location?.longitude || latestLocation?.longitude || defaultLng,
+        landmarkText:
+          latestDelivery?.location?.landmarkText ||
+          latestLocation?.landmarkText ||
+          (defaultHub ? `${defaultHub.name} (${defaultHub.code})` : `${merchant?.name || 'Partner'} Operational Depot`),
+        riderName: latestDelivery?.recipientName ? `Courier for ${latestDelivery.recipientName}` : `${merchant?.name || 'Fleet'} Courier`,
+      };
+    }
+
     const payload = {
       id: `evt_test_${Date.now().toString().slice(-6)}`,
       event,
       timestamp: new Date().toISOString(),
-      data: {
-        trackingReference: 'KWK-TEST-0001',
-        status: 'DELIVERED',
-        latitude: 6.4474,
-        longitude: 3.4731,
-        landmarkText: 'Beside Central Mosque, Surulere',
-        riderName: 'Test Fleet Courier',
-      },
+      merchantId,
+      merchantName: merchant?.name,
+      data: eventData,
     };
 
     let statusCode = 200;
+    let dispatchError: string | null = null;
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 4000);
@@ -92,9 +124,13 @@ export class WebhooksService {
 
       clearTimeout(timeoutId);
       statusCode = res.status;
+      if (!res.ok) {
+        dispatchError = `Destination responded with HTTP ${res.status}.`;
+      }
     } catch {
-      // In local development or unreachable mock endpoints, record simulated 200 OK test response
-      statusCode = 200;
+      // Record the real failure instead of faking success so operators see it.
+      statusCode = 502;
+      dispatchError = 'Destination unreachable. The test request could not be delivered (network error or timeout).';
     }
 
     const log = await this.prisma.webhookLog.create({
@@ -106,6 +142,14 @@ export class WebhooksService {
         payload: JSON.stringify(payload),
       },
     });
+
+    if (dispatchError) {
+      return {
+        success: false,
+        message: `${dispatchError} Dispatch logged with status ${statusCode}.`,
+        log,
+      };
+    }
 
     return {
       success: true,

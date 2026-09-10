@@ -4,13 +4,16 @@ import {
   Post,
   Put,
   Patch,
+  Delete,
   Param,
   Body,
   Query,
+  Req,
   UseGuards,
   HttpStatus,
   HttpCode,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import {
   ApiTags,
   ApiOperation,
@@ -21,6 +24,8 @@ import {
 } from '@nestjs/swagger';
 import { AdminService } from './admin.service.js';
 import { ApiKeyGuard } from '../auth/api-key.guard.js';
+import { RolesGuard } from '../auth/roles.guard.js';
+import { Roles } from '../auth/roles.decorator.js';
 import {
   CreateBusinessDto,
   UpdateBusinessStatusDto,
@@ -31,11 +36,19 @@ import {
   UpdatePricingConfigDto,
   CreateInvoiceDto,
   CreateAuditLogDto,
+  SetLockdownDto,
 } from './dto/admin.dto.js';
+import {
+  CreateHubDto,
+  UpdateHubDto,
+  CreateGatewayDto,
+  UpdateGatewayDto,
+} from './dto/hub.dto.js';
 
 @ApiTags('Admin Mission Control')
 @ApiSecurity('x-api-key')
-@UseGuards(ApiKeyGuard)
+@UseGuards(ApiKeyGuard, RolesGuard)
+@Roles('ADMIN', 'SUPERADMIN')
 @Controller('api/v1/admin')
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
@@ -227,7 +240,7 @@ export class AdminController {
   // ==========================================
   // 5. FINANCES & BILLING ENGINE
   // ==========================================
-  @Get('finances/pricing')
+  @Get(['finances/pricing', 'pricing'])
   @ApiOperation({
     summary: 'Get platform pricing configuration',
     description: 'Retrieves base rates for location captures, route stops, and monthly tier subscriptions.',
@@ -236,7 +249,7 @@ export class AdminController {
     return this.adminService.getPricingConfig();
   }
 
-  @Put('finances/pricing')
+  @Put(['finances/pricing', 'pricing'])
   @ApiOperation({
     summary: 'Update platform pricing configuration',
     description: 'Saves updated platform charging rates and billing thresholds.',
@@ -245,7 +258,7 @@ export class AdminController {
     return this.adminService.updatePricingConfig(dto);
   }
 
-  @Get('finances/invoices')
+  @Get(['finances/invoices', 'invoices'])
   @ApiOperation({
     summary: 'List billing invoices',
     description: 'Retrieves all platform invoices filterable by status.',
@@ -279,6 +292,25 @@ export class AdminController {
   // ==========================================
   // 6. SYSTEM TELEMETRY & AUDIT TRAIL
   // ==========================================
+  @Get('system/lockdown')
+  @ApiOperation({
+    summary: 'Get platform emergency lockdown status',
+    description: 'Returns whether global API lockdown is currently active.',
+  })
+  async getLockdownStatus() {
+    return this.adminService.getLockdownStatus();
+  }
+
+  @Post('system/lockdown')
+  @ApiOperation({
+    summary: 'Toggle platform emergency lockdown',
+    description: 'Enables or disables system-wide emergency rate limiting and API throttling.',
+  })
+  async setLockdownStatus(@Body() dto: SetLockdownDto, @Req() req: any) {
+    const adminUser = req.user?.name || req.user?.email || 'Superadmin';
+    return this.adminService.setLockdownStatus(dto.active, dto.reason, adminUser);
+  }
+
   @Get(['system', 'system/telemetry'])
   @ApiOperation({
     summary: 'Infrastructure telemetry & cluster health checks',
@@ -307,7 +339,68 @@ export class AdminController {
   @ApiOperation({
     summary: 'Record administrative audit action',
   })
-  async createAuditLog(@Body() dto: CreateAuditLogDto) {
-    return this.adminService.createAuditLog(dto);
+  async createAuditLog(@Body() dto: CreateAuditLogDto, @Req() req: Request) {
+    const ip = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress;
+    return this.adminService.createAuditLog(dto, ip);
+  }
+
+  // ==========================================
+  // 7. CUSTOMIZABLE DISPATCH HUBS
+  // ==========================================
+  @Get('hubs')
+  @ApiOperation({ summary: 'List all dispatch hubs' })
+  async getHubs() {
+    return this.adminService.getHubs();
+  }
+
+  @Post('hubs')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a new dispatch hub' })
+  async createHub(@Body() dto: CreateHubDto) {
+    return this.adminService.createHub(dto);
+  }
+
+  @Patch('hubs/:id')
+  @ApiOperation({ summary: 'Update dispatch hub details or status' })
+  @ApiParam({ name: 'id', description: 'Hub ID' })
+  async updateHub(@Param('id') id: string, @Body() dto: UpdateHubDto) {
+    return this.adminService.updateHub(id, dto);
+  }
+
+  @Delete('hubs/:id')
+  @ApiOperation({ summary: 'Delete a dispatch hub' })
+  @ApiParam({ name: 'id', description: 'Hub ID' })
+  async deleteHub(@Param('id') id: string) {
+    return this.adminService.deleteHub(id);
+  }
+
+  // ==========================================
+  // 8. CUSTOMIZABLE EDGE GATEWAYS
+  // ==========================================
+  @Get('system/gateways')
+  @ApiOperation({ summary: 'List configured edge gateways' })
+  async getGateways() {
+    return this.adminService.getGateways();
+  }
+
+  @Post('system/gateways')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Configure a new edge gateway' })
+  async createGateway(@Body() dto: CreateGatewayDto) {
+    return this.adminService.createGateway(dto);
+  }
+
+  @Patch('system/gateways/:id')
+  @ApiOperation({ summary: 'Update edge gateway status or endpoint' })
+  @ApiParam({ name: 'id', description: 'Gateway ID' })
+  async updateGateway(@Param('id') id: string, @Body() dto: UpdateGatewayDto) {
+    return this.adminService.updateGateway(id, dto);
+  }
+
+  @Delete('system/gateways/:id')
+  @ApiOperation({ summary: 'Delete an edge gateway' })
+  @ApiParam({ name: 'id', description: 'Gateway ID' })
+  async deleteGateway(@Param('id') id: string) {
+    return this.adminService.deleteGateway(id);
   }
 }

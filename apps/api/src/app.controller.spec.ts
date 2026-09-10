@@ -15,8 +15,10 @@ describe('AppController', () => {
   });
 
   describe('root', () => {
-    it('should return "Hello World!"', () => {
-      expect(appController.getHello()).toBe('Hello World!');
+    it('should return operational system status', () => {
+      const result = appController.getHello();
+      expect(result.status).toBe('OPERATIONAL');
+      expect(result.service).toBe('Landmaka Delivery Infrastructure API');
     });
   });
 });

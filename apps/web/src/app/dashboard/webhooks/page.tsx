@@ -1,83 +1,70 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { useWebhookConfig, useUpdateWebhook } from '@/services/dashboard/hook';
+import React, { useEffect } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { toast } from 'sonner';
+import { useTestWebhook, useUpdateWebhook, useWebhookConfig } from '@/services/dashboard/hook';
+import { webhookFormSchema, type WebhookFormValues } from '@/services/dashboard/schemas';
+import { Spinner } from '@/components/ui/Spinner';
+import { Skeleton, TableSkeleton } from '@/components/ui/Skeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { ErrorAlert } from '@/components/ui/ErrorAlert';
+import { FormField } from '@/components/ui/FormField';
 
-interface WebhookLog {
-  id: string;
-  event: 'delivery.assigned' | 'delivery.en_route' | 'delivery.delivered' | 'delivery.failed';
-  endpoint: string;
-  statusCode: number;
-  timeAgo: string;
-}
-
-const INITIAL_LOGS: WebhookLog[] = [
-  {
-    id: 'wh_evt_01',
-    event: 'delivery.delivered',
-    endpoint: 'https://api.kwik.delivery/webhooks/landmaka',
-    statusCode: 200,
-    timeAgo: '2m ago',
-  },
-  {
-    id: 'wh_evt_02',
-    event: 'delivery.en_route',
-    endpoint: 'https://api.kwik.delivery/webhooks/landmaka',
-    statusCode: 200,
-    timeAgo: '12m ago',
-  },
-  {
-    id: 'wh_evt_03',
-    event: 'delivery.failed',
-    endpoint: 'https://api.kwik.delivery/webhooks/landmaka',
-    statusCode: 200,
-    timeAgo: '51m ago',
-  },
-];
+const SUBSCRIBED_EVENTS = ['delivery.assigned', 'delivery.en_route', 'delivery.delivered', 'delivery.failed'];
 
 export default function WebhooksPage() {
-  const { data: serverConfig } = useWebhookConfig();
+  const { data: serverConfig, isLoading, isError, error, refetch } = useWebhookConfig();
   const updateWebhookMutation = useUpdateWebhook();
+  const testWebhookMutation = useTestWebhook();
 
-  const [webhookUrl, setWebhookUrl] = useState('https://api.kwik.delivery/webhooks/landmaka');
-  const [logs, setLogs] = useState<WebhookLog[]>(INITIAL_LOGS);
-  const [isTesting, setIsTesting] = useState(false);
-  const [testSuccess, setTestSuccess] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    reset,
+    getValues,
+    formState: { errors },
+  } = useForm<WebhookFormValues>({ resolver: zodResolver(webhookFormSchema) });
 
   useEffect(() => {
     if (serverConfig?.webhookUrl) {
-      setWebhookUrl(serverConfig.webhookUrl);
+      reset({ webhookUrl: serverConfig.webhookUrl });
     }
-  }, [serverConfig?.webhookUrl]);
+  }, [serverConfig?.webhookUrl, reset]);
 
-  const handleSaveEndpoint = () => {
+  const logs = serverConfig?.logs ?? [];
+  const events = serverConfig?.subscribedEvents ?? SUBSCRIBED_EVENTS;
+
+  const onSaveEndpoint = (values: WebhookFormValues) => {
     updateWebhookMutation.mutate(
-      { webhookUrl },
+      { webhookUrl: values.webhookUrl },
       {
-        onSuccess: () => {
-          setTestSuccess('Webhook destination URL updated and saved successfully!');
-          setTimeout(() => setTestSuccess(null), 3000);
-        },
-      }
+        onSuccess: () => toast.success('Webhook destination URL updated.'),
+        onError: (e) => toast.error(e.message),
+      },
     );
   };
 
   const handleTestEvent = () => {
-    setIsTesting(true);
-    setTestSuccess(null);
-
-    setTimeout(() => {
-      const newLog: WebhookLog = {
-        id: `wh_evt_${Date.now().toString().slice(-4)}`,
-        event: 'delivery.delivered',
-        endpoint: webhookUrl,
-        statusCode: 200,
-        timeAgo: 'Just now',
-      };
-      setLogs([newLog, ...logs]);
-      setTestSuccess('Webhook test ping succeeded (HTTP 200 OK)!');
-      setIsTesting(false);
-    }, 600);
+    const endpoint = getValues('webhookUrl')?.trim();
+    if (!endpoint) {
+      toast.error('Enter a webhook URL before sending a test event.');
+      return;
+    }
+    testWebhookMutation.mutate(
+      { event: 'delivery.delivered', endpoint },
+      {
+        onSuccess: (res) => {
+          if (res?.success === false) {
+            toast.error(res.message || 'Test event could not be delivered. See logs.');
+          } else {
+            toast.success(res?.message || 'Webhook test event dispatched.');
+          }
+        },
+        onError: (e) => toast.error(e.message),
+      },
+    );
   };
 
   return (
@@ -98,69 +85,73 @@ export default function WebhooksPage() {
 
         <button
           onClick={handleTestEvent}
-          disabled={isTesting}
+          disabled={testWebhookMutation.isPending}
           className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-body-sm font-medium shadow-xs transition-all disabled:opacity-50 shrink-0"
         >
-          {isTesting ? (
-            <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+          {testWebhookMutation.isPending ? (
+            <Spinner label="Sending…" />
           ) : (
-            <span className="material-symbols-outlined text-[18px]">send</span>
+            <>
+              <span className="material-symbols-outlined text-[18px]">send</span>
+              <span>Send Test Event</span>
+            </>
           )}
-          <span>Send Test Event</span>
         </button>
       </div>
 
-      {testSuccess && (
-        <div className="p-3 bg-tertiary/10 border border-tertiary/30 rounded-lg text-tertiary text-xs font-medium flex items-center gap-2">
-          <span className="material-symbols-outlined text-[16px]">check_circle</span>
-          <span>{testSuccess}</span>
-        </div>
-      )}
+      {isError ? (
+        <ErrorAlert
+          title="Could not load webhook config"
+          message={error?.message || 'Failed to load webhook configuration.'}
+          onRetry={() => refetch()}
+        />
+      ) : null}
 
       {/* Webhook Configuration Form */}
       <div className="bg-surface-container-lowest rounded-xl shadow-xs border border-outline-variant/30 p-5 space-y-4">
         <h3 className="font-semibold text-sm text-on-surface">Partner Destination Endpoint</h3>
 
-        <div className="space-y-3">
-          <div>
-            <label className="font-label-caps text-[10px] text-on-surface-variant block mb-1">
-              PAYLOAD URL (HTTPS)
-            </label>
-            <div className="flex gap-2">
-              <input
-                type="url"
-                value={webhookUrl}
-                onChange={(e) => setWebhookUrl(e.target.value)}
-                className="flex-1 px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface text-xs font-mono-sm focus:outline-none focus:ring-1 focus:ring-primary"
-              />
-              <button
-                type="button"
-                onClick={handleSaveEndpoint}
-                disabled={updateWebhookMutation.isPending}
-                className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold shadow-2xs transition-colors shrink-0 cursor-pointer disabled:opacity-60"
-              >
-                {updateWebhookMutation.isPending ? 'Saving...' : 'Save URL'}
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <span className="font-label-caps text-[10px] text-on-surface-variant block mb-1.5">
-              SUBSCRIBED EVENTS
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {['delivery.assigned', 'delivery.en_route', 'delivery.delivered', 'delivery.failed'].map((evt) => (
-                <div
-                  key={evt}
-                  className="p-2.5 rounded-lg bg-surface-container-low border border-outline-variant/30 flex items-center gap-2"
+        {isLoading ? (
+          <Skeleton className="h-10 w-full" />
+        ) : (
+          <form onSubmit={handleSubmit(onSaveEndpoint)} className="space-y-3">
+            <FormField label="PAYLOAD URL (HTTPS)" error={errors.webhookUrl?.message} htmlFor="wh-url">
+              <div className="flex gap-2">
+                <input
+                  id="wh-url"
+                  type="url"
+                  placeholder="https://api.example.com/webhooks/landmaka"
+                  {...register('webhookUrl')}
+                  className="flex-1 px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface text-xs font-mono-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+                <button
+                  type="submit"
+                  disabled={updateWebhookMutation.isPending}
+                  className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold shadow-2xs transition-colors shrink-0 cursor-pointer disabled:opacity-60"
                 >
-                  <span className="w-2 h-2 rounded-full bg-tertiary"></span>
-                  <span className="font-mono-sm text-xs text-on-surface">{evt}</span>
-                </div>
-              ))}
+                  {updateWebhookMutation.isPending ? <Spinner label="Saving…" /> : 'Save URL'}
+                </button>
+              </div>
+            </FormField>
+
+            <div>
+              <span className="font-label-caps text-[10px] text-on-surface-variant block mb-1.5">
+                SUBSCRIBED EVENTS
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {events.map((evt) => (
+                  <div
+                    key={evt}
+                    className="p-2.5 rounded-lg bg-surface-container-low border border-outline-variant/30 flex items-center gap-2"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-tertiary"></span>
+                    <span className="font-mono-sm text-xs text-on-surface">{evt}</span>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        </div>
+          </form>
+        )}
       </div>
 
       {/* Webhook Event Dispatch Logs */}
@@ -170,42 +161,62 @@ export default function WebhooksPage() {
           <span className="text-xs font-mono-sm text-on-surface-variant">Auto-retry: 3 attempts with backoff</span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse font-body-sm">
-            <thead>
-              <tr className="bg-surface-container-low font-label-caps text-on-surface-variant border-b border-outline-variant/30">
-                <th className="py-3 px-4">EVENT ID</th>
-                <th className="py-3 px-4">EVENT TYPE</th>
-                <th className="py-3 px-4">DESTINATION</th>
-                <th className="py-3 px-4">STATUS</th>
-                <th className="py-3 px-4 text-right">DISPATCH TIME</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-surface-container-low">
-              {logs.map((log) => (
-                <tr key={log.id} className="hover:bg-surface-container-low/50 transition-colors">
-                  <td className="py-3.5 px-4 font-mono-sm text-xs font-semibold text-primary">
-                    {log.id}
-                  </td>
-                  <td className="py-3.5 px-4 font-mono-sm text-xs font-medium text-on-surface">
-                    {log.event}
-                  </td>
-                  <td className="py-3.5 px-4 font-mono-sm text-xs text-on-surface-variant truncate max-w-xs">
-                    {log.endpoint}
-                  </td>
-                  <td className="py-3.5 px-4">
-                    <span className="px-2 py-0.5 rounded bg-tertiary/10 text-tertiary font-mono-sm text-xs font-bold">
-                      {log.statusCode} OK
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-4 font-mono-sm text-xs text-on-surface-variant text-right">
-                    {log.timeAgo}
-                  </td>
+        {isLoading ? (
+          <div className="p-4">
+            <TableSkeleton rows={4} cols={4} />
+          </div>
+        ) : logs.length === 0 ? (
+          <div className="p-4">
+            <EmptyState
+              title="No webhook deliveries yet"
+              description="Save a destination URL, then send a test event to verify connectivity."
+            />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse font-body-sm">
+              <thead>
+                <tr className="bg-surface-container-low font-label-caps text-on-surface-variant border-b border-outline-variant/30">
+                  <th className="py-3 px-4">EVENT ID</th>
+                  <th className="py-3 px-4">EVENT TYPE</th>
+                  <th className="py-3 px-4">DESTINATION</th>
+                  <th className="py-3 px-4">STATUS</th>
+                  <th className="py-3 px-4 text-right">DISPATCH TIME</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-surface-container-low">
+                {logs.map((log) => {
+                  const ok = log.statusCode >= 200 && log.statusCode < 300;
+                  return (
+                    <tr key={log.id} className="hover:bg-surface-container-low/50 transition-colors">
+                      <td className="py-3.5 px-4 font-mono-sm text-xs font-semibold text-primary">
+                        {String(log.id).slice(0, 12)}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono-sm text-xs font-medium text-on-surface">
+                        {log.event}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono-sm text-xs text-on-surface-variant truncate max-w-xs">
+                        {log.endpoint}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`px-2 py-0.5 rounded font-mono-sm text-xs font-bold ${
+                            ok ? 'bg-tertiary/10 text-tertiary' : 'bg-red-100 text-red-700'
+                          }`}
+                        >
+                          {log.statusCode} {ok ? 'OK' : 'FAILED'}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono-sm text-xs text-on-surface-variant text-right">
+                        {log.timeAgo || (log.createdAt ? new Date(log.createdAt).toLocaleString() : '—')}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

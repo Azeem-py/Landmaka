@@ -1,13 +1,22 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import type { MapLocation, SequencedRouteStop } from '@/components/MapComponent';
-import type { PilotMetricsData } from '@/components/PilotMetricsCard';
-import { INITIAL_DELIVERIES, INITIAL_LOCATIONS, type DeliveryRecord } from '@/lib/dashboard-data';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import type { MapLocation } from '@/components/MapComponent';
+import type { DeliveryRecord } from '@/lib/dashboard-data';
 import ImageCapturePicker from '@/components/ImageCapturePicker';
 import { useLocations, useDeliveries, usePilotMetrics, useCreateLocation } from '@/services/dashboard/hook';
+import { uploadMedia } from '@/services/dashboard';
+import { locationFormSchema, splitPhotoValue, zodResolverFor, type LocationFormValues } from '@/services/dashboard/schemas';
+import { normalizeConfidence, timeAgoSince } from '@/lib/format';
+import { Spinner } from '@/components/ui/Spinner';
+import { CardSkeleton, TableSkeleton } from '@/components/ui/Skeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { ErrorAlert } from '@/components/ui/ErrorAlert';
+import { FormField } from '@/components/ui/FormField';
 
 // Dynamically import Leaflet map component (SSR safe)
 const MapComponent = dynamic(() => import('@/components/MapComponent'), {
@@ -24,110 +33,123 @@ const MapComponent = dynamic(() => import('@/components/MapComponent'), {
 
 export default function DashboardOverviewPage() {
   const [dateRange, setDateRange] = useState<'today' | '7d' | '30d'>('today');
-  const [mapMode, setMapMode] = useState<'vector' | 'osm'>('vector');
 
   // Filters
   const [tableSearch, setTableSearch] = useState('');
   const [confidenceFilter, setConfidenceFilter] = useState<'ALL' | 'TRUSTED' | 'UNVERIFIED' | 'FLAGGED'>('ALL');
-  const [selectedMapLocationId, setSelectedMapLocationId] = useState<string | null>(null);
+  const [selectedMapLocationId] = useState<string | null>(null);
 
   // Quick Action Modals
   const [isCaptureModalOpen, setIsCaptureModalOpen] = useState(false);
-  const [captureLat, setCaptureLat] = useState('6.4474');
-  const [captureLng, setCaptureLng] = useState('3.4842');
-  const [captureLandmark, setCaptureLandmark] = useState('');
-  const [captureGate, setCaptureGate] = useState('');
-  const [captureContact, setCaptureContact] = useState('');
-  const [capturePhone, setCapturePhone] = useState('');
   const [capturePhotoUrl, setCapturePhotoUrl] = useState('');
-  const [captureSuccessMsg, setCaptureSuccessMsg] = useState<string | null>(null);
+
+  const {
+    register: registerCapture,
+    handleSubmit: handleSubmitCapture,
+    reset: resetCapture,
+    formState: { errors: captureErrors },
+  } = useForm<LocationFormValues>({ resolver: zodResolverFor(locationFormSchema) });
 
   // TanStack Query Hooks
-  const { data: serverLocations } = useLocations();
-  const { data: serverDeliveries } = useDeliveries();
-  const { data: serverPilotMetrics } = usePilotMetrics();
+  const { data: serverLocations, isLoading: locationsLoading, isError: locationsError, error: locationsErrorObj, refetch: refetchLocations } = useLocations();
+  const { data: serverDeliveries, isLoading: deliveriesLoading, isError: deliveriesError, error: deliveriesErrorObj, refetch: refetchDeliveries } = useDeliveries();
+  const { data: serverPilotMetrics, isLoading: metricsLoading, isError: metricsError, error: metricsErrorObj, refetch: refetchMetrics } = usePilotMetrics();
   const createLocationMutation = useCreateLocation();
   const isSavingLocation = createLocationMutation.isPending;
+  const dataError = locationsErrorObj || deliveriesErrorObj || metricsErrorObj;
+  const refetchAll = () => {
+    refetchLocations();
+    refetchDeliveries();
+    refetchMetrics();
+  };
 
-  // Real data with graceful fallback
+  // Real data (no mock fallbacks — empty states render when there is no data)
   const locations: MapLocation[] = useMemo(() => {
-    if (serverLocations && serverLocations.length > 0) {
-      return serverLocations.map((loc) => ({
-        id: loc.id,
-        latitude: loc.latitude,
-        longitude: loc.longitude,
-        landmarkText: loc.landmark || loc.name || 'Captured Location',
-        gateDescription: loc.gateDescription,
-        status: (loc.verificationStatus === 'GOLD_STANDARD' || loc.verificationStatus === 'PHOTO_CONFIRMED' || loc.verificationStatus === 'PHYSICALLY_AUDITED' ? 'TRUSTED' : 'UNVERIFIED') as any,
-        confidenceScore: loc.confidenceScore,
-      }));
-    }
-    return INITIAL_LOCATIONS.map((loc) => ({
+    if (!serverLocations) return [];
+    return serverLocations.map((loc) => ({
       id: loc.id,
       latitude: loc.latitude,
       longitude: loc.longitude,
-      landmarkText: loc.landmarkText,
+      landmarkText: loc.landmarkText || 'Captured Location',
       gateDescription: loc.gateDescription,
-      status: loc.status,
-      confidenceScore: loc.confidenceScore,
+      status: loc.status as MapLocation['status'],
+      // MapComponent expects a 0..1 fraction (it multiplies by 100 for display).
+      confidenceScore: typeof loc.confidenceScore === 'number' && loc.confidenceScore <= 1 ? loc.confidenceScore : (normalizeConfidence(loc.confidenceScore) ?? 0) / 100,
     }));
   }, [serverLocations]);
 
   const deliveries: DeliveryRecord[] = useMemo(() => {
-    if (serverDeliveries && serverDeliveries.length > 0) {
-      return serverDeliveries.map((d, idx) => ({
+    if (!serverDeliveries) return [];
+    return serverDeliveries.map((d) => {
+      const confidence = normalizeConfidence(d.location?.confidenceScore);
+      return {
         id: d.id,
-        trackingReference: d.trackingReference || d.externalOrderId || `KWK-LOS-${1000 + idx}`,
+        trackingReference: d.trackingReference || d.id,
         recipientName: d.recipientName || 'Recipient',
-        landmarkText: d.landmarkText || 'Lekki Phase 1',
-        gateDescription: d.gateDescription || 'Standard gate entrance',
-        latitude: 6.4474,
-        longitude: 3.4731,
-        riderName: d.riderName || 'Fleet Pool',
-        riderVehicle: d.riderVehicle || 'Motorcycle',
-        status: (d.status === 'IN_TRANSIT' ? 'EN_ROUTE' : d.status === 'PENDING' ? 'ASSIGNED' : d.status) as any,
-        confidenceScore: d.confidenceScore ?? 85,
-        statusCategory: (d.confidenceScore && d.confidenceScore >= 80 ? 'TRUSTED' : 'UNVERIFIED') as any,
-        timeAgo: d.timeAgo || 'Recent',
-        callAttempts: d.riderCallsCount || 0,
-        podPhotoUrl: d.podPhotoUrl,
-        otpVerified: d.otpVerified,
-      }));
-    }
-    return INITIAL_DELIVERIES;
+        landmarkText: d.location?.landmarkText || 'No linked location',
+        gateDescription: 'Standard gate entrance',
+        latitude: d.location?.latitude ?? 0,
+        longitude: d.location?.longitude ?? 0,
+        riderName: d.recipientPhone || 'No contact',
+        riderVehicle: d.isBaseline ? 'Baseline cohort' : 'Pilot cohort',
+        status: (d.status === 'IN_TRANSIT' ? 'EN_ROUTE' : d.status === 'PENDING' || d.status === 'DISPATCHED' ? 'ASSIGNED' : d.status) as DeliveryRecord['status'],
+        confidenceScore: confidence ?? 0,
+        statusCategory: (d.status === 'FAILED' ? 'FLAGGED' : confidence !== null && confidence >= 80 ? 'TRUSTED' : 'UNVERIFIED') as DeliveryRecord['statusCategory'],
+        timeAgo: timeAgoSince(d.createdAt),
+        callAttempts: d.callAttempts || 0,
+        podPhotoUrl: undefined,
+        otpVerified: undefined,
+      };
+    });
   }, [serverDeliveries]);
 
-  const pilotMetrics = (serverPilotMetrics as any) || null;
+  const pilotMetrics = serverPilotMetrics ?? null;
 
-  const handleSaveLocation = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!captureLandmark.trim()) return;
+  const mapOrigin = useMemo(() => {
+    if (locations.length > 0) {
+      return {
+        latitude: locations[0].latitude,
+        longitude: locations[0].longitude,
+        label: locations[0].landmarkText || 'Primary Fleet Dispatch Point',
+      };
+    }
+    return { latitude: 6.4474, longitude: 3.4731, label: 'Lagos Fleet Operations' };
+  }, [locations]);
+
+  const handleSaveLocation = async (values: LocationFormValues) => {
+    let finalPhotoUrl = values.photoUrl?.trim() || capturePhotoUrl;
+    const { hosted, isLocalOnly } = splitPhotoValue(finalPhotoUrl);
+    if (isLocalOnly && finalPhotoUrl.startsWith('data:')) {
+      try {
+        const uploaded = await uploadMedia({ data: finalPhotoUrl });
+        if (uploaded?.url) finalPhotoUrl = uploaded.url;
+      } catch {
+        // Fallback
+      }
+    } else if (hosted) {
+      finalPhotoUrl = hosted;
+    }
 
     createLocationMutation.mutate(
       {
-        landmark: captureLandmark,
-        gateDescription: captureGate || undefined,
-        latitude: parseFloat(captureLat),
-        longitude: parseFloat(captureLng),
-        recipientName: captureContact || undefined,
-        recipientPhone: capturePhone || undefined,
-        photoUrl: capturePhotoUrl || undefined,
+        landmarkText: values.landmarkText.trim(),
+        gateDescription: values.gateDescription?.trim() || undefined,
+        unitPath: values.unitPath?.trim() || undefined,
+        latitude: values.latitude,
+        longitude: values.longitude,
+        contactName: values.contactName?.trim() || undefined,
+        contactPhone: values.contactPhone?.trim() || undefined,
+        photoUrl: finalPhotoUrl || undefined,
       },
       {
         onSuccess: () => {
-          setCaptureSuccessMsg('Location captured successfully (Confidence: 50% Unverified)');
-          setCaptureLandmark('');
-          setCaptureGate('');
-          setCaptureContact('');
-          setCapturePhone('');
+          toast.success('Location captured successfully.');
+          resetCapture();
           setCapturePhotoUrl('');
-          setTimeout(() => {
-            setIsCaptureModalOpen(false);
-            setCaptureSuccessMsg(null);
-          }, 1200);
+          setIsCaptureModalOpen(false);
         },
         onError: (err) => {
-          setCaptureSuccessMsg(`Failed to capture location: ${err.message}`);
+          toast.error(err.message || 'Failed to capture location.');
         },
       }
     );
@@ -167,7 +189,7 @@ export default function DashboardOverviewPage() {
             </span>
           </div>
           <p className="font-body-md text-body-md text-on-surface-variant">
-            Real-time dispatch overview • Pilot Fleet: <span className="font-mono-md text-on-surface font-semibold">48 couriers</span> • <span className="text-tertiary font-semibold">96.8%</span> verified gate landmark resolution
+            Real-time dispatch overview • <span className="font-mono-md text-on-surface font-semibold">{deliveries.length} deliveries</span> • <span className="font-mono-md text-on-surface font-semibold">{locations.length} captured locations</span>
           </p>
         </div>
 
@@ -232,7 +254,25 @@ export default function DashboardOverviewPage() {
         </div>
       </div>
 
+      {(locationsError || deliveriesError || metricsError) && (
+        <ErrorAlert
+          title="Some dashboard data could not be loaded"
+          message={dataError?.message || 'Failed to load dashboard data.'}
+          onRetry={refetchAll}
+        />
+      )}
+
       {/* 6 KPI Metrics Grid */}
+      {metricsLoading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-space-md">
+          <CardSkeleton />
+          <CardSkeleton />
+          <CardSkeleton />
+          <CardSkeleton />
+          <CardSkeleton />
+          <CardSkeleton />
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-space-md">
         {/* Metric 1: Total Deliveries */}
         <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-xs border border-outline-variant/30 flex flex-col justify-between space-y-space-sm hover:shadow-sm transition-shadow">
@@ -244,12 +284,12 @@ export default function DashboardOverviewPage() {
           </div>
           <div>
             <div className="font-display-lg text-display-lg text-on-surface font-bold leading-none tracking-tight">
-              {pilotMetrics?.pilot.totalDeliveries || 1428}
+              {pilotMetrics ? pilotMetrics.pilot.totalDeliveries : '0'}
             </div>
             <div className="flex items-center gap-1 mt-1.5 font-mono-sm text-mono-sm text-tertiary">
-              <span className="material-symbols-outlined text-[14px]">trending_up</span>
-              <span>+14.2%</span>
-              <span className="text-on-surface-variant font-body-sm text-[11px] ml-1">vs yesterday</span>
+              <span className="material-symbols-outlined text-[14px]">local_shipping</span>
+              <span>{deliveries.length} tracked</span>
+              <span className="text-on-surface-variant font-body-sm text-[11px] ml-1">in pilot cohort</span>
             </div>
           </div>
           <svg className="w-full h-5 text-primary" fill="none" viewBox="0 0 100 20">
@@ -278,14 +318,27 @@ export default function DashboardOverviewPage() {
           </div>
           <div>
             <div className="font-display-lg text-display-lg text-on-surface font-bold leading-none tracking-tight">
-              {pilotMetrics?.pilot.deliveredCount || 1382}
+              {pilotMetrics ? pilotMetrics.pilot.deliveredCount : '0'}
             </div>
             <div className="flex items-center gap-1 mt-1.5 font-mono-sm text-mono-sm text-tertiary font-semibold">
-              <span>96.8% SLA rate</span>
+              <span>
+                {pilotMetrics && pilotMetrics.pilot.totalDeliveries > 0
+                  ? `${Math.round((pilotMetrics.pilot.deliveredCount / pilotMetrics.pilot.totalDeliveries) * 1000) / 10}% SLA rate`
+                  : 'Active Operations'}
+              </span>
             </div>
           </div>
           <div className="w-full bg-surface-container-low rounded-full h-1.5 overflow-hidden">
-            <div className="bg-tertiary h-1.5 rounded-full" style={{ width: '96.8%' }}></div>
+            <div
+              className="bg-tertiary h-1.5 rounded-full transition-all duration-500"
+              style={{
+                width: `${
+                  pilotMetrics && pilotMetrics.pilot.totalDeliveries > 0
+                    ? Math.min(100, Math.round((pilotMetrics.pilot.deliveredCount / pilotMetrics.pilot.totalDeliveries) * 100))
+                    : 100
+                }%`,
+              }}
+            ></div>
           </div>
         </div>
 
@@ -299,11 +352,11 @@ export default function DashboardOverviewPage() {
           </div>
           <div>
             <div className="font-display-lg text-display-lg text-on-surface font-bold leading-none tracking-tight">
-              {pilotMetrics?.pilot.failedCount || 46}
+              {pilotMetrics ? pilotMetrics.pilot.failedCount : '—'}
             </div>
             <div className="flex items-center gap-1 mt-1.5 font-mono-sm text-mono-sm text-tertiary">
               <span className="material-symbols-outlined text-[14px]">arrow_downward</span>
-              <span>↓ {pilotMetrics?.improvements.failedDeliveryRateReductionPct || 18.2}%</span>
+              <span>↓ {pilotMetrics ? pilotMetrics.improvements.failedDeliveryRateReductionPct : '—'}%</span>
               <span className="text-on-surface-variant font-body-sm text-[11px]">vs baseline</span>
             </div>
           </div>
@@ -322,12 +375,12 @@ export default function DashboardOverviewPage() {
           </div>
           <div>
             <div className="font-display-lg text-display-lg text-on-surface font-bold leading-none tracking-tight">
-              {pilotMetrics?.pilot.avgTransitDurationMinutes || 28.4}{' '}
+              {pilotMetrics ? pilotMetrics.pilot.avgTransitDurationMinutes : '—'}{' '}
               <span className="font-body-md text-base text-on-surface-variant font-normal">min</span>
             </div>
             <div className="flex items-center gap-1 mt-1.5 font-mono-sm text-mono-sm text-tertiary">
               <span className="material-symbols-outlined text-[14px]">speed</span>
-              <span>-{pilotMetrics?.improvements.avgMinutesSavedPerDelivery || 4.1} mins saved</span>
+              <span>-{pilotMetrics ? pilotMetrics.improvements.avgMinutesSavedPerDelivery : '—'} mins saved</span>
             </div>
           </div>
           <p className="font-body-sm text-body-sm text-on-surface-variant text-[11px] leading-tight">
@@ -345,14 +398,14 @@ export default function DashboardOverviewPage() {
           </div>
           <div>
             <div className="font-display-lg text-display-lg text-on-surface font-bold leading-none tracking-tight">
-              {pilotMetrics?.pilot.avgCallAttemptsPerDelivery || 1.2}{' '}
+              {pilotMetrics ? pilotMetrics.pilot.avgCallAttemptsPerDelivery : '—'}{' '}
               <span className="font-body-md text-base text-on-surface-variant font-normal">calls</span>
             </div>
             <div className="flex items-center gap-1 mt-1.5 font-mono-sm text-mono-sm text-tertiary font-medium">
               <span>
-                {pilotMetrics?.improvements.callAttemptsReductionPct
+                {pilotMetrics
                   ? `↓ ${pilotMetrics.improvements.callAttemptsReductionPct}% calls`
-                  : '64% fewer calls'}
+                  : 'No data yet'}
               </span>
             </div>
           </div>
@@ -371,11 +424,11 @@ export default function DashboardOverviewPage() {
           </div>
           <div>
             <div className="font-display-lg text-display-lg text-on-surface font-bold leading-none tracking-tight">
-              {pilotMetrics?.locationMaturity.trustedRatePct || 89.4}%
+              {pilotMetrics ? `${pilotMetrics.locationMaturity.trustedRatePct}%` : '—'}
             </div>
             <div className="flex items-center gap-1 mt-1.5 font-mono-sm text-mono-sm text-on-surface-variant">
               <span className="font-semibold text-on-surface">
-                {pilotMetrics?.locationMaturity.trustedLocations || 14280}
+                {pilotMetrics ? pilotMetrics.locationMaturity.trustedLocations : '—'}
               </span>{' '}
               verified gates
             </div>
@@ -383,11 +436,12 @@ export default function DashboardOverviewPage() {
           <div className="w-full bg-surface-container-low rounded-full h-1.5 overflow-hidden">
             <div
               className="bg-tertiary h-1.5 rounded-full"
-              style={{ width: `${pilotMetrics?.locationMaturity.trustedRatePct || 89.4}%` }}
+              style={{ width: `${pilotMetrics ? pilotMetrics.locationMaturity.trustedRatePct : 0}%` }}
             ></div>
           </div>
         </div>
       </div>
+      )}
 
       {/* Interactive Lagos Map Canvas & Live Feed */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg">
@@ -395,274 +449,124 @@ export default function DashboardOverviewPage() {
         <div className="lg:col-span-8 bg-surface-container-lowest rounded-xl shadow-xs border border-outline-variant/30 flex flex-col overflow-hidden relative min-h-[520px]">
           {/* Map Header Overlay */}
           <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between pointer-events-none gap-2">
-            <div className="pointer-events-auto flex items-center gap-1 bg-surface-container-lowest/95 backdrop-blur-md p-1 rounded-lg shadow-xs border border-outline-variant/40">
-              <span className="material-symbols-outlined text-[18px] text-primary ml-2">layers</span>
-              <button
-                onClick={() => setMapMode('vector')}
-                className={`px-2.5 py-1 text-label-caps rounded font-label-caps transition-all ${
-                  mapMode === 'vector'
-                    ? 'bg-primary text-on-primary font-semibold shadow-xs'
-                    : 'text-on-surface-variant hover:bg-surface-container-low'
-                }`}
-              >
-                Lagos Vector
-              </button>
-              <button
-                onClick={() => setMapMode('osm')}
-                className={`px-2.5 py-1 text-label-caps rounded font-label-caps transition-all ${
-                  mapMode === 'osm'
-                    ? 'bg-primary text-on-primary font-semibold shadow-xs'
-                    : 'text-on-surface-variant hover:bg-surface-container-low'
-                }`}
-              >
-                Live Leaflet OSM
-              </button>
+            <div className="pointer-events-auto flex items-center gap-1.5 bg-surface-container-lowest/95 backdrop-blur-md px-3 py-1.5 rounded-lg shadow-xs border border-outline-variant/40">
+              <span className="material-symbols-outlined text-[18px] text-primary">map</span>
+              <span className="text-xs font-semibold text-on-surface">Live Lagos Fleet Infrastructure Map</span>
             </div>
 
             <div className="pointer-events-auto flex items-center gap-1 bg-surface-container-lowest/95 backdrop-blur-md p-1 rounded-lg shadow-xs border border-outline-variant/40">
               <div className="flex items-center gap-1 px-2 py-0.5">
                 <span className="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
                 <span className="font-mono-sm text-mono-sm text-on-surface font-medium">
-                  32 Active Couriers
+                  {locations.length} Captured Pins
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Map Body: Vector SVG or Leaflet */}
-          {mapMode === 'vector' ? (
-            <div className="relative w-full flex-1 bg-[#0b1424] overflow-hidden select-none min-h-[480px]">
-              <svg
-                className="absolute inset-0 w-full h-full object-cover"
-                fill="none"
-                preserveAspectRatio="xMidYMid slice"
-                viewBox="0 0 1000 650"
-              >
-                <defs>
-                  <linearGradient id="lagoonWater" x1="0%" x2="100%" y1="0%" y2="100%">
-                    <stop offset="0%" stopColor="#07101f"></stop>
-                    <stop offset="100%" stopColor="#0c1a30"></stop>
-                  </linearGradient>
-                  <filter height="140%" id="glow" width="140%" x="-20%" y="-20%">
-                    <feGaussianBlur result="blur" stdDeviation="3"></feGaussianBlur>
-                    <feComposite in="SourceGraphic" in2="blur" operator="over"></feComposite>
-                  </filter>
-                </defs>
-                <rect fill="url(#lagoonWater)" height="650" width="1000"></rect>
-                <path
-                  d="M 40,0 L 480,0 L 460,180 L 520,240 L 490,320 L 400,340 L 330,420 L 180,430 L 120,400 L 40,410 Z"
-                  fill="#13213b"
-                  stroke="#1d2f50"
-                  strokeWidth="1.5"
-                ></path>
-                <path
-                  d="M 380,440 L 620,430 L 980,410 L 1000,520 L 760,560 L 490,550 L 410,500 L 360,470 Z"
-                  fill="#152440"
-                  stroke="#1f3459"
-                  strokeWidth="1.5"
-                ></path>
-                <path d="M 440,380 L 610,370 L 630,415 L 450,425 Z" fill="#122038" stroke="#1d2f50" strokeWidth="1"></path>
-                <path d="M 330,420 Q 380,400 450,425" stroke="#334d77" strokeDasharray="4 2" strokeWidth="3"></path>
-                <path d="M 420,335 Q 490,350 490,430" stroke="#385482" strokeWidth="4"></path>
-                <text fill="#4d6f9f" fontFamily="JetBrains Mono" fontSize="9" transform="rotate(35 440,360)" x="440" y="360">
-                  THIRD MAINLAND BRIDGE
-                </text>
-                <path d="M 80,40 L 220,120 L 360,240 L 420,335" stroke="#1c2f4f" strokeWidth="3"></path>
-                <path d="M 490,430 L 700,435 L 940,425" stroke="#223b63" strokeWidth="4"></path>
-                <text fill="#4d6f9f" fontFamily="JetBrains Mono" fontSize="10" x="730" y="425">
-                  LEKKI-EPE EXPRESSWAY
-                </text>
-                <text fill="#657d9f" fontFamily="Inter" fontSize="12" fontWeight="700" letterSpacing="1.5" x="140" y="90">
-                  IKEJA DISPATCH HUB
-                </text>
-                <text fill="#657d9f" fontFamily="Inter" fontSize="11" fontWeight="700" letterSpacing="1.5" x="210" y="220">
-                  SURULERE
-                </text>
-                <text fill="#657d9f" fontFamily="Inter" fontSize="11" fontWeight="700" letterSpacing="1.5" x="360" y="270">
-                  YABA TECH HUB
-                </text>
-                <text fill="#657d9f" fontFamily="Inter" fontSize="12" fontWeight="700" letterSpacing="1.5" x="480" y="475">
-                  VICTORIA ISLAND
-                </text>
-                <text fill="#657d9f" fontFamily="Inter" fontSize="13" fontWeight="700" letterSpacing="1.5" x="730" y="490">
-                  LEKKI PHASE 1
-                </text>
-                {/* Active Routes */}
-                <path
-                  d="M 180,110 L 260,170 L 350,250 L 280,310"
-                  filter="url(#glow)"
-                  stroke="#2563eb"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="3.5"
-                ></path>
-                <path
-                  d="M 350,250 L 420,335 L 490,430 L 640,435 L 750,460"
-                  opacity="0.8"
-                  stroke="#007f36"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="3"
-                ></path>
-                {/* Origin Hub */}
-                <circle cx="180" cy="110" fill="#004ac6" r="5" stroke="#ffffff" strokeWidth="2"></circle>
-                {/* En route Rider */}
-                <g transform="translate(305, 290)">
-                  <circle className="animate-ping" cx="0" cy="0" fill="#2563eb" fillOpacity="0.25" r="14"></circle>
-                  <circle cx="0" cy="0" fill="#2563eb" r="9" stroke="#ffffff" strokeWidth="2"></circle>
-                  <polygon fill="#ffffff" points="-3,-3 5,0 -3,3"></polygon>
-                </g>
-                {/* Stop 4 Surulere */}
-                <g transform="translate(280, 310)">
-                  <circle cx="0" cy="0" fill="#16a34a" r="8" stroke="#ffffff" strokeWidth="2"></circle>
-                  <text fill="#ffffff" fontFamily="JetBrains Mono" fontSize="8" fontWeight="700" x="-3" y="3">
-                    4
-                  </text>
-                </g>
-              </svg>
-
-              {/* Stop Preview Card */}
-              <div className="absolute top-[210px] left-[130px] z-30 max-w-[270px] bg-surface-container-lowest/95 backdrop-blur-md p-3 rounded-xl shadow-md border border-outline-variant/30">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-tertiary-fixed font-mono-sm text-[10px] font-bold">
-                      STOP #04
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-tertiary/10 text-tertiary font-label-caps text-[9px]">
-                      96% Trusted
-                    </span>
-                  </div>
-                  <span className="font-mono-sm text-[10px] text-primary font-semibold">ETA 6 min</span>
-                </div>
-                <div className="mt-2 space-y-0.5">
-                  <p className="font-body-md text-[12px] font-semibold text-on-surface line-clamp-1">
-                    Beside Central Mosque, Yellow Gate
-                  </p>
-                  <p className="font-body-sm text-[11px] text-on-surface-variant">
-                    Surulere • <span className="font-mono-sm text-[10px]">6.5012, 3.3581</span>
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="relative w-full flex-1 min-h-[480px]">
-              <MapComponent
-                locations={deliveries.map((d) => ({
+          {/* Map Body: Live Leaflet OpenStreetMap */}
+          <div className="relative w-full flex-1 min-h-[480px]">
+            <MapComponent
+              locations={locations.length > 0 ? locations : deliveries
+                .filter((d) => d.latitude !== 0 && d.longitude !== 0)
+                .map((d) => ({
                   id: d.id,
                   latitude: d.latitude,
                   longitude: d.longitude,
                   landmarkText: d.landmarkText,
                   gateDescription: d.gateDescription,
-                  confidenceScore: d.confidenceScore,
+                  confidenceScore: d.confidenceScore / 100,
                   status: d.statusCategory,
                   contactName: d.recipientName,
                 }))}
-                origin={{ latitude: 6.5954, longitude: 3.3431, label: 'Ikeja Dispatch Hub' }}
-                selectedLocationId={selectedMapLocationId}
-              />
-            </div>
-          )}
+              origin={mapOrigin}
+              selectedLocationId={selectedMapLocationId}
+            />
+          </div>
         </div>
 
-        {/* Right Side: Active Dispatch Stream & Hub Intelligence (4 Columns) */}
+        {/* Right Side: Recent Activity & Location Maturity (4 Columns) */}
         <div className="lg:col-span-4 flex flex-col space-y-space-md">
-          {/* Live Geofence Stream */}
+          {/* Recent Deliveries (real data) */}
           <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-xs border border-outline-variant/30 space-y-space-md flex-1">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
                 <h2 className="font-headline-sm text-base text-on-surface font-semibold">
-                  Active Dispatch Stream
+                  Recent Deliveries
                 </h2>
               </div>
-              <span className="font-mono-sm text-mono-sm text-on-surface-variant">AUTO-REFRESH 3s</span>
-            </div>
-
-            <div className="space-y-space-xs">
-              <div className="p-space-sm rounded-lg bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono-sm text-mono-sm font-semibold text-primary">#DLV-10294</span>
-                  <span className="font-label-caps text-[9px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold">
-                    APPROACHING GATE
-                  </span>
-                </div>
-                <p className="font-body-sm text-[12px] text-on-surface font-medium">
-                  Surulere Hub • Musa Ibrahim
-                </p>
-                <div className="flex items-center justify-between text-on-surface-variant text-[11px] font-mono-sm">
-                  <span>Distance: 420m</span>
-                  <span className="text-tertiary font-semibold">Gate Match: 96%</span>
-                </div>
-              </div>
-
-              <div className="p-space-sm rounded-lg bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono-sm text-mono-sm font-semibold text-secondary">#DLV-10295</span>
-                  <span className="font-label-caps text-[9px] px-1.5 py-0.5 rounded bg-tertiary/10 text-tertiary font-bold">
-                    DELIVERED
-                  </span>
-                </div>
-                <p className="font-body-sm text-[12px] text-on-surface font-medium">
-                  Lekki Phase 1 • Emeka Nwosu
-                </p>
-                <div className="flex items-center justify-between text-on-surface-variant text-[11px] font-mono-sm">
-                  <span>POD: Geostamp + OTP</span>
-                  <span className="text-on-surface">24m ago</span>
-                </div>
-              </div>
-
-              <Link
-                href="/dashboard/corrections"
-                className="block p-space-sm rounded-lg bg-error-container/20 hover:bg-error-container/30 transition-colors space-y-1 border border-error-container/60"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono-sm text-mono-sm font-semibold text-error">#DLV-10297</span>
-                  <span className="font-label-caps text-[9px] px-1.5 py-0.5 rounded bg-error-container text-on-error-container font-bold">
-                    GATE CONFLICT
-                  </span>
-                </div>
-                <p className="font-body-sm text-[12px] text-on-surface font-medium">
-                  Ikeja GRA • Sunday Oladipo
-                </p>
-                <div className="flex items-center justify-between text-on-surface-variant text-[11px] font-mono-sm">
-                  <span className="text-error font-medium">Confidence: 54%</span>
-                  <span className="text-primary font-semibold">Review Loop →</span>
-                </div>
+              <Link href="/dashboard/deliveries" className="font-mono-sm text-mono-sm text-primary font-semibold">
+                View all →
               </Link>
             </div>
+
+            {deliveriesLoading ? (
+              <div className="space-y-2">
+                <div className="animate-pulse rounded-md bg-slate-200/80 h-16" />
+                <div className="animate-pulse rounded-md bg-slate-200/80 h-16" />
+                <div className="animate-pulse rounded-md bg-slate-200/80 h-16" />
+              </div>
+            ) : deliveries.length === 0 ? (
+              <EmptyState
+                title="No deliveries yet"
+                description="Register deliveries to see live dispatch activity here."
+              />
+            ) : (
+              <div className="space-y-space-xs">
+                {deliveries.slice(0, 3).map((d) => (
+                  <div key={d.id} className="p-space-sm rounded-lg bg-surface-container-low hover:bg-surface-container transition-colors space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono-sm text-mono-sm font-semibold text-primary">#{d.id}</span>
+                      <span className="font-label-caps text-[9px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold">
+                        {d.status}
+                      </span>
+                    </div>
+                    <p className="font-body-sm text-[12px] text-on-surface font-medium">
+                      {d.landmarkText} • {d.recipientName}
+                    </p>
+                    <div className="flex items-center justify-between text-on-surface-variant text-[11px] font-mono-sm">
+                      <span>{d.trackingReference}</span>
+                      <span>{d.timeAgo}</span>
+                    </div>
+                  </div>
+                ))}
+                <Link
+                  href="/dashboard/corrections"
+                  className="block p-space-sm rounded-lg bg-error-container/20 hover:bg-error-container/30 transition-colors border border-error-container/60 text-[12px] text-on-surface font-medium"
+                >
+                  Review location corrections →
+                </Link>
+              </div>
+            )}
           </div>
 
-          {/* Landmark Trust Health */}
+          {/* Location Maturity (real data) */}
           <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-xs border border-outline-variant/30 space-y-space-md">
             <div className="flex items-center justify-between">
               <h3 className="font-headline-sm text-base text-on-surface font-semibold">
-                Lagos Landmark Trust
+                Location Maturity
               </h3>
               <span className="font-label-caps px-2 py-0.5 rounded bg-tertiary-fixed text-on-tertiary-fixed font-bold">
-                OPTIMIZED
+                {pilotMetrics ? `${pilotMetrics.locationMaturity.trustedRatePct}% TRUSTED` : 'NO DATA'}
               </span>
             </div>
             <div className="space-y-1.5">
               <div className="flex items-center justify-between font-body-sm text-body-sm">
-                <span className="text-on-surface-variant">Gate Landmark Trust Distribution</span>
-                <span className="font-mono-sm text-mono-sm font-semibold text-on-surface">14,280 Pts</span>
+                <span className="text-on-surface-variant">Captured locations</span>
+                <span className="font-mono-sm text-mono-sm font-semibold text-on-surface">
+                  {pilotMetrics ? `${pilotMetrics.locationMaturity.trustedLocations} trusted / ${pilotMetrics.locationMaturity.totalLocations} total` : '—'}
+                </span>
               </div>
               <div className="w-full flex h-2 rounded-full overflow-hidden bg-surface-container-low">
-                <div className="bg-tertiary h-full" style={{ width: '82%' }}></div>
-                <div className="bg-[#d97706] h-full" style={{ width: '12%' }}></div>
-                <div className="bg-error h-full" style={{ width: '6%' }}></div>
+                <div
+                  className="bg-tertiary h-full"
+                  style={{ width: `${pilotMetrics ? pilotMetrics.locationMaturity.trustedRatePct : 0}%` }}
+                ></div>
               </div>
-              <div className="flex items-center justify-between text-[10px] font-label-caps text-on-surface-variant">
-                <span className="flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-tertiary"></span> 82% Gate Confirmed
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#d97706]"></span> 12% Inferred
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-error"></span> 6% Drift
-                </span>
-              </div>
+              <p className="text-[11px] text-on-surface-variant">
+                {pilotMetrics ? `${pilotMetrics.locationMaturity.unverifiedLocations} locations awaiting verification.` : 'Capture locations to build maturity data.'}
+              </p>
             </div>
           </div>
         </div>
@@ -691,7 +595,7 @@ export default function DashboardOverviewPage() {
               <span className="material-symbols-outlined text-[16px] text-on-surface-variant">filter_list</span>
               <select
                 value={confidenceFilter}
-                onChange={(e) => setConfidenceFilter(e.target.value as any)}
+                onChange={(e) => setConfidenceFilter(e.target.value as 'ALL' | 'TRUSTED' | 'UNVERIFIED' | 'FLAGGED')}
                 className="bg-transparent border-none outline-none font-medium cursor-pointer text-primary"
               >
                 <option value="ALL">All Confidences</option>
@@ -710,6 +614,28 @@ export default function DashboardOverviewPage() {
         </div>
 
         <div className="overflow-x-auto">
+          {deliveriesLoading || locationsLoading ? (
+            <TableSkeleton rows={5} cols={5} />
+          ) : filteredDeliveries.length === 0 && !deliveriesError && !locationsError ? (
+            <EmptyState
+              title={deliveries.length === 0 ? 'No deliveries yet' : 'No deliveries match your filters'}
+              description={
+                deliveries.length === 0
+                  ? 'Register deliveries from the Deliveries page to populate this overview.'
+                  : 'Try a different search term or confidence filter.'
+              }
+              action={
+                deliveries.length === 0 ? (
+                  <Link
+                    href="/dashboard/deliveries"
+                    className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-semibold"
+                  >
+                    Go to Deliveries
+                  </Link>
+                ) : undefined
+              }
+            />
+          ) : (
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-surface-container-low font-label-caps text-label-caps text-on-surface-variant">
@@ -837,6 +763,7 @@ export default function DashboardOverviewPage() {
               ))}
             </tbody>
           </table>
+          )}
         </div>
       </div>
 
@@ -866,80 +793,80 @@ export default function DashboardOverviewPage() {
               </button>
             </div>
 
-            {captureSuccessMsg && (
-              <div className="p-3 bg-tertiary/10 border border-tertiary/30 rounded-lg text-tertiary text-xs font-medium flex items-center gap-2">
-                <span className="material-symbols-outlined text-[16px]">check_circle</span>
-                <span>{captureSuccessMsg}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSaveLocation} className="space-y-3 font-body-sm">
+            <form onSubmit={handleSubmitCapture(handleSaveLocation)} className="space-y-3 font-body-sm">
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-label-caps text-[10px] text-on-surface-variant block mb-1">
-                    Latitude
-                  </label>
+                <FormField label="Latitude *" error={captureErrors.latitude?.message} htmlFor="ov-lat">
                   <input
-                    type="text"
-                    value={captureLat}
-                    onChange={(e) => setCaptureLat(e.target.value)}
-                    required
+                    id="ov-lat"
+                    type="number"
+                    step="any"
+                    placeholder="6.4474"
+                    {...registerCapture('latitude')}
                     className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface font-mono-sm focus:outline-none focus:ring-1 focus:ring-primary"
                   />
-                </div>
-                <div>
-                  <label className="font-label-caps text-[10px] text-on-surface-variant block mb-1">
-                    Longitude
-                  </label>
+                </FormField>
+                <FormField label="Longitude *" error={captureErrors.longitude?.message} htmlFor="ov-lng">
                   <input
-                    type="text"
-                    value={captureLng}
-                    onChange={(e) => setCaptureLng(e.target.value)}
-                    required
+                    id="ov-lng"
+                    type="number"
+                    step="any"
+                    placeholder="3.4842"
+                    {...registerCapture('longitude')}
                     className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface font-mono-sm focus:outline-none focus:ring-1 focus:ring-primary"
                   />
-                </div>
+                </FormField>
               </div>
 
-              <div>
-                <label className="font-label-caps text-[10px] text-on-surface-variant block mb-1">
-                  Landmark Description <span className="text-error">*</span>
-                </label>
+              <FormField label="Landmark Description *" error={captureErrors.landmarkText?.message} htmlFor="ov-landmark">
                 <input
+                  id="ov-landmark"
                   type="text"
                   placeholder="e.g. Beside Central Mosque, Yellow Gate, Surulere"
-                  value={captureLandmark}
-                  onChange={(e) => setCaptureLandmark(e.target.value)}
-                  required
+                  {...registerCapture('landmarkText')}
                   className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-1 focus:ring-primary"
                 />
+              </FormField>
+
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Gate Description" error={captureErrors.gateDescription?.message} htmlFor="ov-gate">
+                  <input
+                    id="ov-gate"
+                    type="text"
+                    placeholder="e.g. Yellow double gate"
+                    {...registerCapture('gateDescription')}
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </FormField>
+                <FormField label="Unit Path / Floor" error={captureErrors.unitPath?.message} htmlFor="ov-unit">
+                  <input
+                    id="ov-unit"
+                    type="text"
+                    placeholder="e.g. Flat 3, 2nd floor"
+                    {...registerCapture('unitPath')}
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </FormField>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-label-caps text-[10px] text-on-surface-variant block mb-1">
-                    Gate Description
-                  </label>
+                <FormField label="Contact Recipient" error={captureErrors.contactName?.message} htmlFor="ov-contact">
                   <input
-                    type="text"
-                    placeholder="e.g. Yellow double gate"
-                    value={captureGate}
-                    onChange={(e) => setCaptureGate(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-1 focus:ring-primary"
-                  />
-                </div>
-                <div>
-                  <label className="font-label-caps text-[10px] text-on-surface-variant block mb-1">
-                    Contact Recipient
-                  </label>
-                  <input
+                    id="ov-contact"
                     type="text"
                     placeholder="e.g. Musa Ibrahim"
-                    value={captureContact}
-                    onChange={(e) => setCaptureContact(e.target.value)}
+                    {...registerCapture('contactName')}
                     className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-1 focus:ring-primary"
                   />
-                </div>
+                </FormField>
+                <FormField label="Contact Phone" error={captureErrors.contactPhone?.message} htmlFor="ov-phone">
+                  <input
+                    id="ov-phone"
+                    type="tel"
+                    placeholder="e.g. +234 802 000 0000"
+                    {...registerCapture('contactPhone')}
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </FormField>
               </div>
 
               <div>
@@ -948,6 +875,15 @@ export default function DashboardOverviewPage() {
                   onChange={setCapturePhotoUrl}
                   label="Entrance / Gate Photo (Pick from device or use camera)"
                 />
+                <FormField label="Or paste a hosted photo URL (https)" error={captureErrors.photoUrl?.message} htmlFor="ov-photo-url">
+                  <input
+                    id="ov-photo-url"
+                    type="url"
+                    placeholder="https://…"
+                    {...registerCapture('photoUrl')}
+                    className="mt-2 w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </FormField>
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2 border-t border-outline-variant/30">
@@ -963,9 +899,7 @@ export default function DashboardOverviewPage() {
                   disabled={isSavingLocation}
                   className="px-4 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-medium transition-all shadow-xs flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  {isSavingLocation && (
-                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  )}
+                  {isSavingLocation && <Spinner />}
                   <span>Save Location</span>
                 </button>
               </div>

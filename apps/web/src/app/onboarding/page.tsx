@@ -61,15 +61,15 @@ export default function OnboardingPage() {
 
   // Form State
   const [form, setForm] = useState<FormData>({
-    orgName: 'Apex Logistics Ltd',
-    leadName: 'Chinedu Okeke',
-    adminEmail: 'admin@apexlogistics.io',
+    orgName: '',
+    leadName: '',
+    adminEmail: '',
     deliveryTier: 'Pilot Tier - 1k to 10k',
-    password: 'K9#m$L29!vQz81@L',
+    password: '',
     profile: 'logistics',
     techStack: 'Node.js / NestJS',
     corridor: 'Lagos - Lekki Phase 1',
-    webhookUrl: 'https://api.merchant.com/webhooks/landmaka',
+    webhookUrl: '',
   });
 
   // Dynamic values
@@ -149,9 +149,10 @@ export default function OnboardingPage() {
       setPingLatency(latencyMs);
       setPingStatus('success');
     },
-    onError: () => {
-      setPingLatency(28);
-      setPingStatus('success');
+    onError: (err: any) => {
+      setPingLatency(null);
+      setPingStatus('idle');
+      setApiError('API ping check failed. Ensure the Landmaka backend service is running and reachable.');
     },
   });
 
@@ -185,8 +186,8 @@ export default function OnboardingPage() {
     });
   };
 
-  const activePublicKey = provisionedData?.credentials?.clientKey || 'lm_pk_live_89f3a9e08d2b771e45903b41d26ecfa';
-  const activeSecretKey = provisionedData?.credentials?.secretKey || 'lm_sk_live_99d1fa820a4b7c3e120894fe83b07ac5';
+  const activePublicKey = provisionedData?.credentials?.clientKey || '';
+  const activeSecretKey = provisionedData?.credentials?.secretKey || '';
 
   const stepTitles = {
     1: 'Setup & Workspace',
@@ -268,9 +269,18 @@ export default function OnboardingPage() {
               {isDarkMode ? <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" /> : <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-600" />}
             </button>
 
+            {/* Sign In Link for Existing Partners */}
+            <Link
+              href="/login"
+              className="inline-flex items-center space-x-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 px-2.5 sm:px-3 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/40 shadow-2xs transition-colors"
+            >
+              <span>Sign In</span>
+              <ArrowRight className="w-3 h-3 ml-0.5" />
+            </Link>
+
             {/* Exit to Dashboard Link */}
             <Link
-              href="/"
+              href="/dashboard"
               className="inline-flex items-center space-x-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs transition-colors"
             >
               <span className="hidden sm:inline">Dashboard</span>

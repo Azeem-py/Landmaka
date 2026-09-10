@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ApiKeyGuard } from './api-key.guard.js';
+import { RolesGuard } from './roles.guard.js';
 import { AuthService } from './auth.service.js';
 import { AuthController } from './auth.controller.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
@@ -14,8 +15,8 @@ import { PrismaModule } from '../prisma/prisma.module.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, ApiKeyGuard],
-  exports: [AuthService, ApiKeyGuard, JwtModule],
+  providers: [AuthService, ApiKeyGuard, RolesGuard],
+  exports: [AuthService, ApiKeyGuard, RolesGuard, JwtModule],
 })
 export class AuthModule {}
 

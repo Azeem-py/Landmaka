@@ -44,27 +44,62 @@ export class AuthService {
     });
   }
 
-  // Pre-defined pilot zone coordinates
-  private getCorridorCoordinates(corridor: string): number[][][] {
-    if (corridor.includes('Ikeja')) {
+  // Regional pilot and production corridor bounding coordinates dynamically resolved from DispatchHub
+  private async getCorridorCoordinates(corridor: string): Promise<number[][][]> {
+    const hub = await this.prisma.dispatchHub.findFirst({
+      where: {
+        status: 'ACTIVE',
+        OR: [
+          { corridor: { contains: corridor, mode: 'insensitive' } },
+          { name: { contains: corridor, mode: 'insensitive' } },
+        ],
+      },
+    });
+
+    if (hub) {
+      const radiusKm = 5;
+      const deltaLat = radiusKm / 111.32;
+      const deltaLng = radiusKm / (111.32 * Math.cos((hub.latitude * Math.PI) / 180));
+      const minLng = Number((hub.longitude - deltaLng).toFixed(5));
+      const maxLng = Number((hub.longitude + deltaLng).toFixed(5));
+      const minLat = Number((hub.latitude - deltaLat).toFixed(5));
+      const maxLat = Number((hub.latitude + deltaLat).toFixed(5));
       return [
         [
-          [3.345, 6.580],
-          [3.375, 6.580],
-          [3.375, 6.605],
-          [3.345, 6.605],
-          [3.345, 6.580],
+          [minLng, minLat],
+          [maxLng, minLat],
+          [maxLng, maxLat],
+          [minLng, maxLat],
+          [minLng, minLat],
         ],
       ];
     }
-    // Default to Lekki Phase 1 corridor
+
+    const existingZone = await this.prisma.zone.findFirst({
+      where: {
+        isActive: true,
+        name: { contains: corridor, mode: 'insensitive' },
+      },
+    });
+    if (existingZone?.boundaryGeoJson) {
+      try {
+        const parsed = JSON.parse(existingZone.boundaryGeoJson);
+        if (parsed.coordinates) {
+          return parsed.coordinates;
+        }
+      } catch {}
+    }
+
+    // Default to dynamic Lagos Metro pilot coverage
+    const defaultLng = 3.4731;
+    const defaultLat = 6.4474;
     return [
       [
-        [3.450, 6.435],
-        [3.495, 6.435],
-        [3.495, 6.465],
-        [3.450, 6.465],
-        [3.450, 6.435],
+        [Number((defaultLng - 0.03).toFixed(5)), Number((defaultLat - 0.02).toFixed(5))],
+        [Number((defaultLng + 0.03).toFixed(5)), Number((defaultLat - 0.02).toFixed(5))],
+        [Number((defaultLng + 0.03).toFixed(5)), Number((defaultLat + 0.02).toFixed(5))],
+        [Number((defaultLng - 0.03).toFixed(5)), Number((defaultLat + 0.02).toFixed(5))],
+        [Number((defaultLng - 0.03).toFixed(5)), Number((defaultLat - 0.02).toFixed(5))],
       ],
     ];
   }
@@ -90,7 +125,7 @@ export class AuthService {
     const clientKey = `pk_live_${crypto.randomBytes(16).toString('hex')}`;
     const passwordHash = this.hashPassword(dto.password);
 
-    const corridorCoords = this.getCorridorCoordinates(dto.corridor);
+    const corridorCoords = await this.getCorridorCoordinates(dto.corridor);
     const boundaryGeoJson = JSON.stringify({
       type: 'Polygon',
       coordinates: corridorCoords,

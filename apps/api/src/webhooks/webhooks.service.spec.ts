@@ -16,6 +16,12 @@ describe('WebhooksService', () => {
         findMany: vi.fn(),
         create: vi.fn((args) => Promise.resolve({ id: 'wh_123', ...args.data })),
       },
+      delivery: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
+      location: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
     };
 
     service = new WebhooksService(mockPrisma as PrismaService);
@@ -49,6 +55,7 @@ describe('WebhooksService', () => {
     mockPrisma.merchant.findUnique.mockResolvedValue({
       webhookUrl: 'https://api.merchant.com/webhooks',
     });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }));
 
     const result = await service.testWebhook('mer_123', {
       event: 'delivery.delivered',
@@ -57,5 +64,22 @@ describe('WebhooksService', () => {
     expect(result.success).toBe(true);
     expect(result.log.statusCode).toBe(200);
     expect(mockPrisma.webhookLog.create).toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('should report delivery failure instead of faking success when the destination is unreachable', async () => {
+    mockPrisma.merchant.findUnique.mockResolvedValue({
+      webhookUrl: 'https://api.merchant.com/webhooks',
+    });
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')));
+
+    const result = await service.testWebhook('mer_123', {
+      event: 'delivery.delivered',
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.log.statusCode).toBe(502);
+    expect(mockPrisma.webhookLog.create).toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

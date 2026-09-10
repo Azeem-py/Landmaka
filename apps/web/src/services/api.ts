@@ -20,7 +20,7 @@ api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     if (typeof window !== 'undefined') {
       const token = localStorage.getItem('lm_token');
-      const apiKey = localStorage.getItem('lm_api_key') || (!token ? 'lm_test_key_pilot_01' : null);
+      const apiKey = localStorage.getItem('lm_api_key');
 
       if (token && !config.headers.Authorization) {
         config.headers.Authorization = `Bearer ${token}`;
@@ -37,13 +37,25 @@ api.interceptors.request.use(
 );
 
 // Response interceptor: extract server error message consistently
+// Supports both legacy Nest shape ({ message, error, statusCode }) and the new
+// envelope ({ success:false, code, message, details }).
 api.interceptors.response.use(
   (response) => response,
-  (error: AxiosError<{ message?: string | string[]; error?: string; statusCode?: number }>) => {
+  (error: AxiosError<{
+    message?: string | string[];
+    error?: string;
+    statusCode?: number;
+    code?: string;
+    details?: Array<{ field?: string; message?: string }> | unknown;
+  }>) => {
     let errorMessage = 'An unexpected error occurred. Please try again.';
+    let code: string | undefined;
+    let details: unknown;
 
     if (error.response?.data) {
       const data = error.response.data;
+      if (typeof data.code === 'string') code = data.code;
+      if (data.details !== undefined) details = data.details;
       if (Array.isArray(data.message)) {
         errorMessage = data.message.join(', ');
       } else if (typeof data.message === 'string') {
@@ -58,9 +70,13 @@ api.interceptors.response.use(
     // Attach human-readable normalized message to error
     const enhancedError = new Error(errorMessage) as Error & {
       status?: number;
+      code?: string;
+      details?: unknown;
       originalError?: AxiosError;
     };
     enhancedError.status = error.response?.status;
+    enhancedError.code = code;
+    enhancedError.details = details;
     enhancedError.originalError = error;
 
     return Promise.reject(enhancedError);

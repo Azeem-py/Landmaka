@@ -48,6 +48,12 @@ model Merchant {
   techStack     String?           @map("tech_stack")
   corridor      String?
   deliveryTier  String?           @default("Pilot Tier - 1k to 10k") @map("delivery_tier")
+  walletBalanceNgn Float            @default(0) @map("wallet_balance_ngn")
+  contactEmail     String?          @map("contact_email")
+  contactPhone     String?          @map("contact_phone")
+  contactPerson    String?          @map("contact_person")
+  category         String?          @default("3PL Logistics")
+  status           String           @default("ACTIVE")
   createdAt     DateTime          @default(now()) @map("created_at")
   updatedAt     DateTime          @updatedAt @map("updated_at")
   locations     Location[]
@@ -59,6 +65,7 @@ model Merchant {
   corrections   Correction[]
   webhookLogs   WebhookLog[]
   invoices      Invoice[]
+  customerConsents CustomerConsent[]
 
   @@map("merchants")
 }
@@ -87,8 +94,10 @@ model ApiKey {
   name            String
   key             String   @unique
   type            String   @default("SECRET") // "SECRET" | "PUBLIC"
+  environment     String   @default("production") // "production" | "staging" | "sandbox"
   rateLimitPerMin Int      @default(1000) @map("rate_limit_per_min")
   isActive        Boolean  @default(true) @map("is_active")
+  lastUsedAt      DateTime? @map("last_used_at")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
@@ -155,6 +164,7 @@ model Delivery {
   status                 DeliveryStatus         @default(PENDING)
   isBaseline             Boolean                @default(false) @map("is_baseline")
   callAttempts           Int                    @default(0) @map("call_attempts")
+  expectedOtp            String?                @map("expected_otp")
   failureReason          DeliveryFailureReason? @map("failure_reason")
   transitDurationMinutes Int?                   @map("transit_duration_minutes")
   notes                  String?
@@ -262,6 +272,8 @@ model PlatformPricing {
   bulkDiscountPercentOver50k      Float    @default(25) @map("bulk_discount_percent_over_50k")
   freeTrialDays                   Int      @default(14) @map("free_trial_days")
   autoSuspendNegativeBalanceHours Int      @default(48) @map("auto_suspend_negative_balance_hours")
+  isLockdownActive                Boolean  @default(false) @map("is_lockdown_active")
+  emergencyRateLimitPerMin        Int      @default(100) @map("emergency_rate_limit_per_min")
   updatedAt                       DateTime @updatedAt @map("updated_at")
 
   @@map("platform_pricing")
@@ -301,3 +313,125 @@ model AdminAuditLog {
   @@index([level])
   @@map("admin_audit_logs")
 }
+
+model DispatchHub {
+  id              String    @id @default(cuid())
+  name            String
+  code            String    @unique
+  corridor        String
+  latitude        Float
+  longitude       Float
+  address         String?
+  status          String    @default("ACTIVE") // ACTIVE | INACTIVE
+  confidenceScore Float     @default(0.95) @map("confidence_score")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@map("dispatch_hubs")
+}
+
+model EdgeGateway {
+  id        String   @id @default(cuid())
+  name      String
+  region    String
+  endpoint  String?
+  status    String   @default("OPERATIONAL") // OPERATIONAL | DEGRADED | MAINTENANCE
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("edge_gateways")
+}
+
+enum ConsentStatus {
+  PENDING
+  GRANTED
+  REVOKED
+  EXPIRED
+}
+
+model Customer {
+  id             String             @id @default(cuid())
+  phoneNumber    String             @unique @map("phone_number")
+  email          String?            @unique
+  fullName       String?            @map("full_name")
+  avatarUrl      String?            @map("avatar_url")
+  isActive       Boolean            @default(true) @map("is_active")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  savedLocations CustomerLocation[]
+  consents       CustomerConsent[]
+  otps           CustomerOtp[]
+
+  @@index([phoneNumber])
+  @@index([email])
+  @@map("customers")
+}
+
+model CustomerLocation {
+  id              String            @id @default(cuid())
+  customerId      String            @map("customer_id")
+  customer        Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  label           String            @default("Home")
+  isDefault       Boolean           @default(false) @map("is_default")
+  latitude        Float
+  longitude       Float
+  landmarkText    String            @map("landmark_text")
+  gateDescription String?           @map("gate_description")
+  unitPath        String?           @map("unit_path")
+  photoUrl        String?           @map("photo_url")
+  deliveryNotes   String?           @map("delivery_notes")
+  recipientName   String?           @map("recipient_name")
+  recipientPhone  String?           @map("recipient_phone")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+
+  consents        CustomerConsent[]
+
+  @@index([customerId])
+  @@map("customer_locations")
+}
+
+model CustomerConsent {
+  id                    String            @id @default(cuid())
+  customerId            String            @map("customer_id")
+  customer              Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  merchantId            String            @map("merchant_id")
+  merchant              Merchant          @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  customerLocationId    String?           @map("customer_location_id")
+  customerLocation      CustomerLocation? @relation(fields: [customerLocationId], references: [id], onDelete: SetNull)
+  provisionedLocationId String?           @map("provisioned_location_id")
+  status                ConsentStatus     @default(GRANTED)
+  scope                 String            @default("DELIVERY_LOCATION")
+  consentToken          String?           @unique @map("consent_token")
+  channel               String?           @default("CHECKOUT_WIDGET")
+  inviteEmail           String?           @map("invite_email")
+  grantedAt             DateTime?         @default(now()) @map("granted_at")
+  revokedAt             DateTime?         @map("revoked_at")
+  expiresAt             DateTime?         @map("expires_at")
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @updatedAt @map("updated_at")
+
+  @@index([customerId])
+  @@index([merchantId])
+  @@index([consentToken])
+  @@index([status])
+  @@map("customer_consents")
+}
+
+model CustomerOtp {
+  id         String    @id @default(cuid())
+  customerId String?   @map("customer_id")
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  identifier String
+  code       String
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  attempts   Int       @default(0)
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([identifier])
+  @@index([code])
+  @@map("customer_otps")
+}
+

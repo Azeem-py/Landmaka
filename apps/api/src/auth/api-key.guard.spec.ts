@@ -13,6 +13,12 @@ describe('ApiKeyGuard', () => {
         findUnique: vi.fn(),
         findFirst: vi.fn(),
       },
+      apiKey: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      user: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
     } as unknown as PrismaService;
 
     const mockJwt = {

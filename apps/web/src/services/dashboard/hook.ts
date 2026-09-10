@@ -22,8 +22,14 @@ import {
   deleteApiKey,
   getWebhookConfig,
   updateWebhook,
+  testWebhook,
   getCorrections,
   createCorrection,
+  acceptCorrection,
+  rejectCorrection,
+  getProofDeliveries,
+  getProofDelivery,
+  createProofDelivery,
 } from './index';
 import type {
   LocationItem,
@@ -41,6 +47,17 @@ import type {
   UpdateWebhookPayload,
   CorrectionItem,
   CreateCorrectionPayload,
+  ProofOfDeliveryItem,
+  CreateProofOfDeliveryPayload,
+  CreateProofOfDeliveryResult,
+  QueryProofOfDeliveryParams,
+  TestWebhookPayload,
+  WebhookTestResult,
+  ListParams,
+  AcceptCorrectionResult,
+  CreateApiKeyResult,
+  UpdateWebhookResult,
+  DeleteResult,
 } from './type';
 
 export const DASHBOARD_KEYS = {
@@ -54,6 +71,8 @@ export const DASHBOARD_KEYS = {
   apiKeys: () => [...DASHBOARD_KEYS.all, 'apiKeys'] as const,
   webhooks: () => [...DASHBOARD_KEYS.all, 'webhooks'] as const,
   corrections: () => [...DASHBOARD_KEYS.all, 'corrections'] as const,
+  proofDeliveries: () => [...DASHBOARD_KEYS.all, 'proofDeliveries'] as const,
+  proofDelivery: (id: string) => [...DASHBOARD_KEYS.proofDeliveries(), id] as const,
 };
 
 /* =========================================================================
@@ -61,11 +80,12 @@ export const DASHBOARD_KEYS = {
 ========================================================================= */
 
 export function useLocations(
+  params?: ListParams,
   options?: Omit<UseQueryOptions<LocationItem[], Error>, 'queryKey' | 'queryFn'>
 ) {
   return useQuery<LocationItem[], Error>({
-    queryKey: DASHBOARD_KEYS.locations(),
-    queryFn: getLocations,
+    queryKey: [...DASHBOARD_KEYS.locations(), params ?? {}],
+    queryFn: () => getLocations({ limit: 100, ...params }),
     ...options,
   });
 }
@@ -91,6 +111,7 @@ export function useCreateLocation(
     mutationFn: (payload: Partial<CreateLocationPayload>) => createLocation(payload),
     onSuccess: (...args) => {
       queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.locations() });
+      queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.metrics() });
       options?.onSuccess?.(...args);
     },
     ...options,
@@ -98,14 +119,15 @@ export function useCreateLocation(
 }
 
 export function useDeleteLocation(
-  options?: UseMutationOptions<{ success: boolean }, Error, string>
+  options?: UseMutationOptions<DeleteResult, Error, string>
 ) {
   const queryClient = useQueryClient();
 
-  return useMutation<{ success: boolean }, Error, string>({
+  return useMutation<DeleteResult, Error, string>({
     mutationFn: (id: string) => deleteLocation(id),
     onSuccess: (...args) => {
       queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.locations() });
+      queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.metrics() });
       options?.onSuccess?.(...args);
     },
     ...options,
@@ -117,11 +139,12 @@ export function useDeleteLocation(
 ========================================================================= */
 
 export function useDeliveries(
+  params?: ListParams,
   options?: Omit<UseQueryOptions<DeliveryItem[], Error>, 'queryKey' | 'queryFn'>
 ) {
   return useQuery<DeliveryItem[], Error>({
-    queryKey: DASHBOARD_KEYS.deliveries(),
-    queryFn: getDeliveries,
+    queryKey: [...DASHBOARD_KEYS.deliveries(), params ?? {}],
+    queryFn: () => getDeliveries({ limit: 100, ...params }),
     ...options,
   });
 }
@@ -226,11 +249,11 @@ export function useApiKeys(
 }
 
 export function useCreateApiKey(
-  options?: UseMutationOptions<ApiKeyItem, Error, CreateApiKeyPayload>
+  options?: UseMutationOptions<CreateApiKeyResult, Error, CreateApiKeyPayload>
 ) {
   const queryClient = useQueryClient();
 
-  return useMutation<ApiKeyItem, Error, CreateApiKeyPayload>({
+  return useMutation<CreateApiKeyResult, Error, CreateApiKeyPayload>({
     mutationFn: (payload: CreateApiKeyPayload) => createApiKey(payload),
     onSuccess: (...args) => {
       queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.apiKeys() });
@@ -241,11 +264,11 @@ export function useCreateApiKey(
 }
 
 export function useDeleteApiKey(
-  options?: UseMutationOptions<{ success: boolean }, Error, string>
+  options?: UseMutationOptions<DeleteResult, Error, string>
 ) {
   const queryClient = useQueryClient();
 
-  return useMutation<{ success: boolean }, Error, string>({
+  return useMutation<DeleteResult, Error, string>({
     mutationFn: (id: string) => deleteApiKey(id),
     onSuccess: (...args) => {
       queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.apiKeys() });
@@ -270,11 +293,11 @@ export function useWebhookConfig(
 }
 
 export function useUpdateWebhook(
-  options?: UseMutationOptions<WebhookConfig, Error, UpdateWebhookPayload>
+  options?: UseMutationOptions<UpdateWebhookResult, Error, UpdateWebhookPayload>
 ) {
   const queryClient = useQueryClient();
 
-  return useMutation<WebhookConfig, Error, UpdateWebhookPayload>({
+  return useMutation<UpdateWebhookResult, Error, UpdateWebhookPayload>({
     mutationFn: (payload: UpdateWebhookPayload) => updateWebhook(payload),
     onSuccess: (...args) => {
       queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.webhooks() });
@@ -289,25 +312,112 @@ export function useUpdateWebhook(
 ========================================================================= */
 
 export function useCorrections(
+  params?: ListParams,
   options?: Omit<UseQueryOptions<CorrectionItem[], Error>, 'queryKey' | 'queryFn'>
 ) {
   return useQuery<CorrectionItem[], Error>({
-    queryKey: DASHBOARD_KEYS.corrections(),
-    queryFn: getCorrections,
+    queryKey: [...DASHBOARD_KEYS.corrections(), params ?? {}],
+    queryFn: () => getCorrections({ limit: 100, ...params }),
     ...options,
   });
 }
 
 export function useCreateCorrection(
-  options?: UseMutationOptions<CorrectionItem, Error, CreateCorrectionPayload>
+  options?: UseMutationOptions<AcceptCorrectionResult, Error, CreateCorrectionPayload>
 ) {
   const queryClient = useQueryClient();
 
-  return useMutation<CorrectionItem, Error, CreateCorrectionPayload>({
+  return useMutation<AcceptCorrectionResult, Error, CreateCorrectionPayload>({
     mutationFn: (payload: CreateCorrectionPayload) => createCorrection(payload),
     onSuccess: (...args) => {
       queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.corrections() });
       queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.locations() });
+      queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.metrics() });
+      options?.onSuccess?.(...args);
+    },
+    ...options,
+  });
+}
+
+export function useAcceptCorrection(options?: UseMutationOptions<AcceptCorrectionResult, Error, string>) {
+  const queryClient = useQueryClient();
+
+  return useMutation<AcceptCorrectionResult, Error, string>({
+    mutationFn: (id: string) => acceptCorrection(id),
+    onSuccess: (...args) => {
+      queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.corrections() });
+      queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.locations() });
+      queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.metrics() });
+      options?.onSuccess?.(...args);
+    },
+    ...options,
+  });
+}
+
+export function useRejectCorrection(options?: UseMutationOptions<AcceptCorrectionResult, Error, string>) {
+  const queryClient = useQueryClient();
+
+  return useMutation<AcceptCorrectionResult, Error, string>({
+    mutationFn: (id: string) => rejectCorrection(id),
+    onSuccess: (...args) => {
+      queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.corrections() });
+      options?.onSuccess?.(...args);
+    },
+    ...options,
+  });
+}
+
+export function useTestWebhook(options?: UseMutationOptions<WebhookTestResult, Error, TestWebhookPayload>) {
+  const queryClient = useQueryClient();
+
+  return useMutation<WebhookTestResult, Error, TestWebhookPayload>({
+    mutationFn: (payload: TestWebhookPayload) => testWebhook(payload),
+    onSuccess: (...args) => {
+      queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.webhooks() });
+      options?.onSuccess?.(...args);
+    },
+    ...options,
+  });
+}
+
+/* =========================================================================
+   PROOF OF DELIVERY HOOKS
+========================================================================= */
+
+export function useProofDeliveries(
+  params?: QueryProofOfDeliveryParams,
+  options?: Omit<UseQueryOptions<ProofOfDeliveryItem[], Error>, 'queryKey' | 'queryFn'>
+) {
+  return useQuery<ProofOfDeliveryItem[], Error>({
+    queryKey: [...DASHBOARD_KEYS.proofDeliveries(), params ?? {}],
+    queryFn: () => getProofDeliveries({ limit: 100, ...params }),
+    ...options,
+  });
+}
+
+export function useProofDelivery(
+  id: string,
+  options?: Omit<UseQueryOptions<ProofOfDeliveryItem, Error>, 'queryKey' | 'queryFn'>
+) {
+  return useQuery<ProofOfDeliveryItem, Error>({
+    queryKey: DASHBOARD_KEYS.proofDelivery(id),
+    queryFn: () => getProofDelivery(id),
+    enabled: Boolean(id),
+    ...options,
+  });
+}
+
+export function useCreateProofDelivery(
+  options?: UseMutationOptions<CreateProofOfDeliveryResult, Error, Partial<CreateProofOfDeliveryPayload>>
+) {
+  const queryClient = useQueryClient();
+
+  return useMutation<CreateProofOfDeliveryResult, Error, Partial<CreateProofOfDeliveryPayload>>({
+    mutationFn: (payload: Partial<CreateProofOfDeliveryPayload>) => createProofDelivery(payload),
+    onSuccess: (...args) => {
+      queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.proofDeliveries() });
+      queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.deliveries() });
+      queryClient.invalidateQueries({ queryKey: DASHBOARD_KEYS.metrics() });
       options?.onSuccess?.(...args);
     },
     ...options,

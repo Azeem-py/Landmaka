@@ -1,15 +1,23 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 
-const connectionString =
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:Nov52002%23@localhost:5432/landmaka?schema=public';
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  throw new Error('DATABASE_URL environment variable is required for seed.ts');
+}
 
 const pool = new Pool({ connectionString });
 const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derivedKey = crypto.scryptSync(password, salt, 64);
+  return `${salt}:${derivedKey.toString('hex')}`;
+}
 
 async function main() {
   console.log('Seeding database for Landmaka Phase 1 & 2 Pilot...');
@@ -17,16 +25,74 @@ async function main() {
   // 1. Seed or find Pilot Merchant
   const pilotMerchant = await prisma.merchant.upsert({
     where: { apiKey: 'lm_test_key_pilot_01' },
-    update: {},
+    update: {
+      clientKey: 'lm_client_test_key_pilot_01',
+      profile: 'logistics',
+      corridor: 'Lekki Phase 1 Corridor',
+    },
     create: {
       name: 'Pilot Partner Logistics',
       apiKey: 'lm_test_key_pilot_01',
+      clientKey: 'lm_client_test_key_pilot_01',
       webhookUrl: 'https://pilot-partner.example.com/webhooks/deliveries',
       rateLimitTier: 'tier_1_pilot',
+      profile: 'logistics',
+      corridor: 'Lekki Phase 1 Corridor',
     },
   });
 
   console.log(`Merchant ready: ${pilotMerchant.name} (Key: ${pilotMerchant.apiKey})`);
+
+  // Seed Demo Accounts: Platform Admin and Business Merchant
+  const demoAccounts = [
+    {
+      email: 'admin@landmaka.io',
+      name: 'System Administrator',
+      role: 'ADMIN',
+      password: 'Password123#Secure',
+    },
+    {
+      email: 'business@apexlogistics.io',
+      name: 'Sanusi Azeem (Business)',
+      role: 'BUSINESS',
+      password: 'Password123#Secure',
+    },
+    {
+      email: 'admin@apexlogistics.io',
+      name: 'Sanusi Azeem (Admin)',
+      role: 'ADMIN',
+      password: 'Password123#Secure',
+    },
+  ];
+
+  for (const acc of demoAccounts) {
+    const existing = await prisma.user.findUnique({
+      where: { email: acc.email },
+    });
+
+    if (!existing) {
+      await prisma.user.create({
+        data: {
+          email: acc.email,
+          name: acc.name,
+          passwordHash: hashPassword(acc.password),
+          role: acc.role,
+          merchantId: pilotMerchant.id,
+        },
+      });
+      console.log(`Demo Account created: ${acc.email} [${acc.role}]`);
+    } else {
+      await prisma.user.update({
+        where: { email: acc.email },
+        data: {
+          passwordHash: hashPassword(acc.password),
+          role: acc.role,
+          merchantId: pilotMerchant.id,
+        },
+      });
+      console.log(`Demo Account verified: ${acc.email} [${acc.role}]`);
+    }
+  }
 
   // 2. Seed pilot delivery zone (Lekki Phase 1)
   const lekkiZonePolygon = JSON.stringify({
@@ -312,6 +378,99 @@ async function main() {
     }
     console.log('Seeded 5 active pilot deliveries (Landmaka-assisted).');
   }
+
+  // 6. Seed Dispatch Hubs
+  const dispatchHubs = [
+    {
+      name: 'Surulere Central Dispatch Hub',
+      code: 'HUB-LOS-SUR-01',
+      corridor: 'Surulere / LOS',
+      latitude: 6.5012,
+      longitude: 3.3581,
+      address: 'Adeniran Ogunsanya St, Surulere, Lagos',
+      status: 'ACTIVE',
+      confidenceScore: 0.98,
+    },
+    {
+      name: 'Lekki Phase 1 Corridor Hub',
+      code: 'HUB-LOS-LEK-02',
+      corridor: 'Lekki Phase 1 / LOS',
+      latitude: 6.4474,
+      longitude: 3.4731,
+      address: 'Admiralty Way, Lekki Phase 1, Lagos',
+      status: 'ACTIVE',
+      confidenceScore: 0.96,
+    },
+    {
+      name: 'Ikeja GRA Express Hub',
+      code: 'HUB-LOS-IKJ-03',
+      corridor: 'Ikeja GRA / LOS',
+      latitude: 6.5923,
+      longitude: 3.3562,
+      address: 'Isaac John St, Ikeja GRA, Lagos',
+      status: 'ACTIVE',
+      confidenceScore: 0.94,
+    },
+    {
+      name: 'Yaba Tech Corridor Hub',
+      code: 'HUB-LOS-YAB-04',
+      corridor: 'Yaba / LOS',
+      latitude: 6.5186,
+      longitude: 3.3745,
+      address: 'Herbert Macaulay Way, Yaba, Lagos',
+      status: 'ACTIVE',
+      confidenceScore: 0.92,
+    },
+    {
+      name: 'Victoria Island Commercial Hub',
+      code: 'HUB-LOS-VI-05',
+      corridor: 'VI / LOS',
+      latitude: 6.4281,
+      longitude: 3.4219,
+      address: 'Ahmadu Bello Way, Victoria Island, Lagos',
+      status: 'ACTIVE',
+      confidenceScore: 0.90,
+    },
+  ];
+
+  for (const hub of dispatchHubs) {
+    await prisma.dispatchHub.upsert({
+      where: { code: hub.code },
+      update: hub,
+      create: hub,
+    });
+  }
+  console.log('Seeded 5 customizable dispatch hubs into database.');
+
+  // 7. Seed Edge Gateways
+  const edgeGateways = [
+    {
+      name: 'Lagos Core Gateway (lag-core-01)',
+      region: 'Lagos State / South-West',
+      endpoint: 'https://lag-core.landmaka.internal',
+      status: 'OPERATIONAL',
+    },
+    {
+      name: 'Abuja Federal Gateway (abj-edge-01)',
+      region: 'FCT / North-Central',
+      endpoint: 'https://abj-edge.landmaka.internal',
+      status: 'OPERATIONAL',
+    },
+    {
+      name: 'Port Harcourt Regional Gateway (ph-01)',
+      region: 'Rivers State / South-South',
+      endpoint: 'https://ph-edge.landmaka.internal',
+      status: 'OPERATIONAL',
+    },
+  ];
+
+  for (const gw of edgeGateways) {
+    const existing = await prisma.edgeGateway.findFirst({ where: { name: gw.name } });
+    if (!existing) {
+      await prisma.edgeGateway.create({ data: gw });
+    }
+  }
+  console.log('Seeded customizable edge gateways into database.');
 
   console.log('Seeding completed successfully!');
 }

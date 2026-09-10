@@ -15,6 +15,18 @@ import {
   UpdateWebhookPayload,
   CorrectionItem,
   CreateCorrectionPayload,
+  ProofOfDeliveryItem,
+  CreateProofOfDeliveryPayload,
+  CreateProofOfDeliveryResult,
+  QueryProofOfDeliveryParams,
+  TestWebhookPayload,
+  WebhookTestResult,
+  PagedResult,
+  ListParams,
+  AcceptCorrectionResult,
+  CreateApiKeyResult,
+  UpdateWebhookResult,
+  DeleteResult,
 } from './type';
 
 export * from './type';
@@ -23,9 +35,9 @@ export * from './type';
    LOCATIONS
 ========================================================================= */
 
-export async function getLocations(): Promise<LocationItem[]> {
-  const { data } = await api.get<LocationItem[]>('/api/v1/locations');
-  return data;
+export async function getLocations(params?: ListParams): Promise<LocationItem[]> {
+  const { data } = await api.get<PagedResult<LocationItem> | LocationItem[]>('/api/v1/locations', { params });
+  return Array.isArray(data) ? data : (data.items ?? []);
 }
 
 export async function getLocation(id: string): Promise<LocationItem> {
@@ -38,8 +50,8 @@ export async function createLocation(payload: Partial<CreateLocationPayload>): P
   return data;
 }
 
-export async function deleteLocation(id: string): Promise<{ success: boolean }> {
-  const { data } = await api.delete<{ success: boolean }>(`/api/v1/locations/${id}`);
+export async function deleteLocation(id: string): Promise<DeleteResult> {
+  const { data } = await api.delete<DeleteResult>(`/api/v1/locations/${id}`);
   return data;
 }
 
@@ -47,9 +59,9 @@ export async function deleteLocation(id: string): Promise<{ success: boolean }> 
    DELIVERIES & OUTCOMES
 ========================================================================= */
 
-export async function getDeliveries(): Promise<DeliveryItem[]> {
-  const { data } = await api.get<DeliveryItem[]>('/api/v1/deliveries');
-  return data;
+export async function getDeliveries(params?: ListParams): Promise<DeliveryItem[]> {
+  const { data } = await api.get<PagedResult<DeliveryItem> | DeliveryItem[]>('/api/v1/deliveries', { params });
+  return Array.isArray(data) ? data : (data.items ?? []);
 }
 
 export async function getDelivery(id: string): Promise<DeliveryItem> {
@@ -102,17 +114,17 @@ export async function getZones(): Promise<ZoneItem[]> {
 ========================================================================= */
 
 export async function getApiKeys(): Promise<ApiKeyItem[]> {
-  const { data } = await api.get<ApiKeyItem[]>('/api/v1/api-keys');
+  const { data } = await api.get<{ items: ApiKeyItem[]; total: number } | ApiKeyItem[]>('/api/v1/api-keys');
+  return Array.isArray(data) ? data : (data.items ?? []);
+}
+
+export async function createApiKey(payload: CreateApiKeyPayload): Promise<CreateApiKeyResult> {
+  const { data } = await api.post<CreateApiKeyResult>('/api/v1/api-keys', payload);
   return data;
 }
 
-export async function createApiKey(payload: CreateApiKeyPayload): Promise<ApiKeyItem> {
-  const { data } = await api.post<ApiKeyItem>('/api/v1/api-keys', payload);
-  return data;
-}
-
-export async function deleteApiKey(id: string): Promise<{ success: boolean }> {
-  const { data } = await api.delete<{ success: boolean }>(`/api/v1/api-keys/${id}`);
+export async function deleteApiKey(id: string): Promise<DeleteResult> {
+  const { data } = await api.delete<DeleteResult>(`/api/v1/api-keys/${id}`);
   return data;
 }
 
@@ -125,8 +137,8 @@ export async function getWebhookConfig(): Promise<WebhookConfig> {
   return data;
 }
 
-export async function updateWebhook(payload: UpdateWebhookPayload): Promise<WebhookConfig> {
-  const { data } = await api.patch<WebhookConfig>('/api/v1/webhooks', payload);
+export async function updateWebhook(payload: UpdateWebhookPayload): Promise<UpdateWebhookResult> {
+  const { data } = await api.patch<UpdateWebhookResult>('/api/v1/webhooks', payload);
   return data;
 }
 
@@ -134,12 +146,56 @@ export async function updateWebhook(payload: UpdateWebhookPayload): Promise<Webh
    CORRECTIONS & AUDIT QUEUE
 ========================================================================= */
 
-export async function getCorrections(): Promise<CorrectionItem[]> {
-  const { data } = await api.get<CorrectionItem[]>('/api/v1/corrections');
+export async function getCorrections(params?: ListParams): Promise<CorrectionItem[]> {
+  const { data } = await api.get<PagedResult<CorrectionItem> | CorrectionItem[]>('/api/v1/corrections', { params });
+  return Array.isArray(data) ? data : (data.items ?? []);
+}
+
+export async function createCorrection(payload: CreateCorrectionPayload): Promise<AcceptCorrectionResult> {
+  const { data } = await api.post<AcceptCorrectionResult>('/api/v1/corrections', payload);
   return data;
 }
 
-export async function createCorrection(payload: CreateCorrectionPayload): Promise<CorrectionItem> {
-  const { data } = await api.post<CorrectionItem>('/api/v1/corrections', payload);
+export async function acceptCorrection(id: string): Promise<AcceptCorrectionResult> {
+  const { data } = await api.patch<AcceptCorrectionResult>(`/api/v1/corrections/${id}/accept`);
   return data;
 }
+
+export async function rejectCorrection(id: string): Promise<AcceptCorrectionResult> {
+  const { data } = await api.patch<AcceptCorrectionResult>(`/api/v1/corrections/${id}/reject`);
+  return data;
+}
+
+/* =========================================================================
+   PROOF OF DELIVERY
+========================================================================= */
+
+export async function getProofDeliveries(params?: QueryProofOfDeliveryParams): Promise<ProofOfDeliveryItem[]> {
+  const { data } = await api.get<PagedResult<ProofOfDeliveryItem> | ProofOfDeliveryItem[]>('/api/v1/proof-of-delivery', { params });
+  return Array.isArray(data) ? data : (data.items ?? []);
+}
+
+export async function getProofDelivery(id: string): Promise<ProofOfDeliveryItem> {
+  const { data } = await api.get<ProofOfDeliveryItem>(`/api/v1/proof-of-delivery/${id}`);
+  return data;
+}
+
+export async function createProofDelivery(payload: Partial<CreateProofOfDeliveryPayload>): Promise<CreateProofOfDeliveryResult> {
+  const { data } = await api.post<CreateProofOfDeliveryResult>('/api/v1/proof-of-delivery', payload);
+  return data;
+}
+
+export async function testWebhook(payload: TestWebhookPayload): Promise<WebhookTestResult> {
+  const { data } = await api.post<WebhookTestResult>('/api/v1/webhooks/test', payload);
+  return data;
+}
+
+/* =========================================================================
+   MEDIA UPLOADS
+========================================================================= */
+
+export async function uploadMedia(payload: { data: string; filename?: string }): Promise<{ url: string; filename: string; size: number }> {
+  const { data } = await api.post<{ url: string; filename: string; size: number }>('/api/v1/uploads', payload);
+  return data;
+}
+

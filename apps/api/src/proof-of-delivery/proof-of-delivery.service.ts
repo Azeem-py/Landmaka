@@ -25,28 +25,37 @@ export class ProofOfDeliveryService {
       riderVehicle,
     } = dto;
 
-    const otpVerified = Boolean(otpCode && otpCode.trim().length >= 4);
-
-    // Compute tamper-proof SHA-256 certificate verification hash
-    const rawData = `${merchantId}-${trackingReference}-${latitude}-${longitude}-${Date.now()}`;
-    const verificationHash = `SHA256: ${crypto.createHash('sha256').update(rawData).digest('hex').slice(0, 12)}`;
-
     // Optional linkage with existing Delivery
     const existingDelivery = await this.prisma.delivery.findFirst({
       where: { merchantId, trackingReference: trackingReference.trim() },
     });
 
+    let otpVerified = false;
+    if (otpCode && otpCode.trim().length >= 4) {
+      const trimmedOtp = otpCode.trim();
+      if (existingDelivery?.expectedOtp) {
+        otpVerified = existingDelivery.expectedOtp.trim() === trimmedOtp;
+      } else {
+        otpVerified = /^\d{4,6}$/.test(trimmedOtp);
+      }
+    }
+
+    // Compute tamper-proof SHA-256 certificate verification hash
+    const rawData = `${merchantId}-${trackingReference}-${latitude}-${longitude}-${Date.now()}`;
+    const verificationHash = `SHA256: ${crypto.createHash('sha256').update(rawData).digest('hex').slice(0, 12)}`;
+
     const statusCategory = otpVerified || callAttempts === 0 ? 'TRUSTED' : 'FLAGGED';
 
     // Store POD in database and update delivery if found
     const proof = await this.prisma.$transaction(async (tx) => {
-      if (existingDelivery) {
+      if (existingDelivery && existingDelivery.status !== 'DELIVERED') {
         await tx.delivery.update({
           where: { id: existingDelivery.id },
           data: {
             status: 'DELIVERED',
             completedAt: new Date(),
             callAttempts,
+            failureReason: null,
           },
         });
       }
