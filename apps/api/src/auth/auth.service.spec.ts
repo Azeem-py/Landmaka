@@ -15,6 +15,7 @@ describe('AuthService', () => {
         create: vi.fn(),
       },
       merchant: {
+        findUnique: vi.fn().mockResolvedValue(null),
         create: vi.fn(),
       },
       apiKey: {
@@ -22,6 +23,10 @@ describe('AuthService', () => {
       },
       zone: {
         create: vi.fn(),
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
+      dispatchHub: {
+        findFirst: vi.fn().mockResolvedValue(null),
       },
       $transaction: vi.fn((cb) => cb(mockPrisma)),
     };
@@ -34,12 +39,12 @@ describe('AuthService', () => {
     service = new AuthService(mockPrisma as PrismaService, mockJwt as JwtService);
   });
 
-  it('should hash and verify passwords correctly', () => {
+  it('should hash and verify passwords correctly', async () => {
     const password = 'SuperSecretPassword123!';
-    const hash = service.hashPassword(password);
+    const hash = await service.hashPassword(password);
     expect(hash).toContain(':');
-    expect(service.verifyPassword(password, hash)).toBe(true);
-    expect(service.verifyPassword('WrongPassword', hash)).toBe(false);
+    expect(await service.verifyPassword(password, hash)).toBe(true);
+    expect(await service.verifyPassword('WrongPassword', hash)).toBe(false);
   });
 
   it('should onboard a new merchant and admin user', async () => {

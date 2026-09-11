@@ -23,12 +23,14 @@ import { UpdateDeliveryDto } from './dto/update-delivery.dto.js';
 import { RecordDeliveryOutcomeDto } from './dto/record-delivery-outcome.dto.js';
 import { QueryDeliveriesDto } from './dto/query-deliveries.dto.js';
 import { ApiKeyGuard } from '../auth/api-key.guard.js';
+import { RequireApiKeyType } from '../auth/require-api-key-type.decorator.js';
 import { CurrentMerchant } from '../auth/current-merchant.decorator.js';
 import type { Merchant } from '../generated/prisma/client.js';
 
 @ApiTags('Deliveries (Pilot Integration)')
 @ApiSecurity('x-api-key')
 @UseGuards(ApiKeyGuard)
+@RequireApiKeyType('SECRET')
 @Controller('api/v1/deliveries')
 export class DeliveriesController {
   constructor(private readonly deliveriesService: DeliveriesService) {}

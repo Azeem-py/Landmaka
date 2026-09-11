@@ -16,8 +16,18 @@ import { AdminModule } from './admin/admin.module.js';
 import { UploadsModule } from './uploads/uploads.module.js';
 import { CustomersModule } from './customers/customers.module.js';
 
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { APP_GUARD } from '@nestjs/core';
+
 @Module({
   imports: [
+    ThrottlerModule.forRoot([
+      {
+        name: 'default',
+        ttl: Number(process.env.THROTTLE_TTL) || 60000,
+        limit: Number(process.env.THROTTLE_LIMIT) || 120,
+      },
+    ]),
     PrismaModule,
     AuthModule,
     LocationsModule,
@@ -34,6 +44,12 @@ import { CustomersModule } from './customers/customers.module.js';
     CustomersModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
+  ],
 })
 export class AppModule {}

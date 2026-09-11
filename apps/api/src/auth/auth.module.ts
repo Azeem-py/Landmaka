@@ -6,12 +6,24 @@ import { AuthService } from './auth.service.js';
 import { AuthController } from './auth.controller.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 
+const isProduction = process.env.NODE_ENV === 'production';
+const jwtSecret = process.env.JWT_SECRET;
+if (isProduction && (!jwtSecret || jwtSecret === 'landmaka_jwt_secret_pilot_key_2026')) {
+  throw new Error(
+    'CRITICAL SECURITY CONFIGURATION ERROR: JWT_SECRET environment variable is missing or insecure in production mode. Set a strong secret to start.',
+  );
+}
+
 @Module({
   imports: [
     PrismaModule,
     JwtModule.register({
-      secret: process.env.JWT_SECRET || 'landmaka_jwt_secret_pilot_key_2026',
-      signOptions: { expiresIn: '7d' },
+      secret: jwtSecret || 'landmaka_jwt_secret_pilot_key_2026',
+      signOptions: {
+        expiresIn: '7d',
+        issuer: 'landmaka:merchant',
+        audience: 'landmaka:portal',
+      },
     }),
   ],
   controllers: [AuthController],

@@ -203,4 +203,41 @@ describe('CustomersService', () => {
     expect(result.success).toBe(true);
     expect(result.consent.status).toBe('REVOKED');
   });
+
+  it('should return public delivery pass for valid non-expired consent token', async () => {
+    prismaMock.customerConsent.findFirst.mockResolvedValue({
+      id: 'cns_1',
+      consentToken: 'lm_cns_valid_token',
+      expiresAt: new Date(Date.now() + 86400000), // tomorrow
+      status: 'GRANTED',
+      customerLocation: {
+        id: 'loc_1',
+        label: 'Home',
+        landmarkText: 'Opposite Mall',
+        gateDescription: 'Blue gate',
+        latitude: 6.45,
+        longitude: 3.45,
+        customer: { fullName: 'Tunde Bakare', phoneNumber: '+2348011223344' },
+      },
+    });
+
+    const pass = await service.getPublicPass('lm_cns_valid_token');
+    expect(pass.landmarkText).toBe('Opposite Mall');
+    expect(pass.recipientPhone).toContain('***');
+  });
+
+  it('should throw NotFoundException if public pass consent token has expired', async () => {
+    prismaMock.customerConsent.findFirst.mockResolvedValue({
+      id: 'cns_1',
+      consentToken: 'lm_cns_expired',
+      expiresAt: new Date(Date.now() - 10000), // expired
+      status: 'GRANTED',
+      customerLocation: {
+        id: 'loc_1',
+        customer: { fullName: 'Tunde Bakare', phoneNumber: '+2348011223344' },
+      },
+    });
+
+    await expect(service.getPublicPass('lm_cns_expired')).rejects.toThrow('expired');
+  });
 });

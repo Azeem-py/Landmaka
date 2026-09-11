@@ -31,10 +31,14 @@ export class RolesGuard implements CanActivate {
       );
     }
 
-    const userRole = user.role.toUpperCase();
-    const isAuthorized = requiredRoles.some(
-      (role) => role.toUpperCase() === userRole || (userRole === 'SUPERADMIN' && role === 'ADMIN'),
-    );
+    const userRole = String(user.role).trim().toUpperCase();
+    const isAuthorized = requiredRoles.some((role) => {
+      const normalizedRole = String(role).trim().toUpperCase();
+      return (
+        normalizedRole === userRole ||
+        (userRole === 'SUPERADMIN' && normalizedRole === 'ADMIN')
+      );
+    });
 
     if (!isAuthorized) {
       throw new ForbiddenException(

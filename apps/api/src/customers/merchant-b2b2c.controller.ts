@@ -20,12 +20,14 @@ import {
   MerchantVerifyConsentDto,
 } from './dto/customer.dto.js';
 import { ApiKeyGuard } from '../auth/api-key.guard.js';
+import { RequireApiKeyType } from '../auth/require-api-key-type.decorator.js';
 import { CurrentMerchant } from '../auth/current-merchant.decorator.js';
 import type { Merchant } from '../generated/prisma/client.js';
 
 @ApiTags('Merchant B2B2C Network')
 @ApiSecurity('x-api-key')
 @UseGuards(ApiKeyGuard)
+@RequireApiKeyType('SECRET')
 @Controller('api/v1/merchants/b2b2c')
 export class MerchantB2B2CController {
   constructor(private readonly customersService: CustomersService) {}

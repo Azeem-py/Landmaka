@@ -9,17 +9,107 @@ import type { NextRequest } from 'next/server';
  * - Role 'ADMIN' -> Allowed on /admin and /dashboard
  * - Authenticated users visiting /login or / -> Redirected to their role's dashboard
  */
-export function proxy(request: NextRequest) {
+interface JwtPayload {
+  sub?: string;
+  email?: string;
+  merchantId?: string;
+  role?: string;
+  exp?: number;
+  iss?: string;
+  aud?: string;
+}
+
+function base64UrlDecode(str: string): string {
+  let base64 = str.replace(/-/g, '+').replace(/_/g, '/');
+  while (base64.length % 4) {
+    base64 += '=';
+  }
+  return atob(base64);
+}
+
+function parseJwt(token: string): JwtPayload | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const json = base64UrlDecode(parts[1]);
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
+
+async function verifyToken(
+  token: string,
+  secret?: string,
+): Promise<{ valid: boolean; payload: JwtPayload | null }> {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return { valid: false, payload: null };
+
+    const payload = parseJwt(token);
+    if (!payload) return { valid: false, payload: null };
+
+    // Check expiration
+    if (payload.exp && Date.now() >= payload.exp * 1000) {
+      return { valid: false, payload: null };
+    }
+
+    // Fail closed: require valid secret to be present for cryptographic signature verification
+    if (!secret) {
+      return { valid: false, payload: null };
+    }
+
+    // Cryptographic signature verification
+    const [headerB64, payloadB64, signatureB64] = parts;
+    const encoder = new TextEncoder();
+    const cryptoKey = await crypto.subtle.importKey(
+      'raw',
+      encoder.encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['verify'],
+    );
+    const data = encoder.encode(`${headerB64}.${payloadB64}`);
+    const rawSig = base64UrlDecode(signatureB64);
+    const sigBytes = new Uint8Array(rawSig.length);
+    for (let i = 0; i < rawSig.length; i++) {
+      sigBytes[i] = rawSig.charCodeAt(i);
+    }
+    const verified = await crypto.subtle.verify('HMAC', cryptoKey, sigBytes, data);
+    if (!verified) {
+      return { valid: false, payload: null };
+    }
+
+    return { valid: true, payload };
+  } catch {
+    return { valid: false, payload: null };
+  }
+}
+
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // 1. Extract session token & role from cookies
+  // 1. Extract session token & securely verify JWT payload (NEVER trust client-set lm_role cookie)
   const token =
     request.cookies.get('lm_token')?.value ||
     request.cookies.get('access_token')?.value;
-  const rawRole = request.cookies.get('lm_role')?.value;
-  const role = rawRole ? rawRole.toUpperCase() : null;
 
-  const isAuthenticated = Boolean(token);
+  let isAuthenticated = false;
+  let role: string | null = null;
+
+  if (token) {
+    const jwtSecret =
+      process.env.JWT_SECRET ||
+      (process.env.NODE_ENV === 'production'
+        ? undefined
+        : 'landmaka_jwt_secret_dev_pilot_key_2026');
+    const result = await verifyToken(token, jwtSecret);
+    if (result.valid && result.payload) {
+      isAuthenticated = true;
+      role = result.payload.role ? String(result.payload.role).trim().toUpperCase() : null;
+    }
+  }
+
   const isAdmin = role === 'ADMIN' || role === 'SUPERADMIN';
 
   // 2. Protect Admin Mission Control routes (/admin/*)

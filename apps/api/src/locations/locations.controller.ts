@@ -23,6 +23,7 @@ import { CreateLocationDto } from './dto/create-location.dto.js';
 import { UpdateLocationDto } from './dto/update-location.dto.js';
 import { QueryLocationsDto } from './dto/query-locations.dto.js';
 import { ApiKeyGuard } from '../auth/api-key.guard.js';
+import { RequireApiKeyType } from '../auth/require-api-key-type.decorator.js';
 import { CurrentMerchant } from '../auth/current-merchant.decorator.js';
 import type { Merchant } from '../generated/prisma/client.js';
 
@@ -34,6 +35,7 @@ export class LocationsController {
   constructor(private readonly locationsService: LocationsService) {}
 
   @Post()
+  @RequireApiKeyType('SECRET')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Capture a new location (FR1–FR3)',
@@ -56,6 +58,7 @@ export class LocationsController {
   }
 
   @Post('capture')
+  @RequireApiKeyType('SECRET')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Capture a new location alias (FR1–FR3)',
@@ -112,6 +115,7 @@ export class LocationsController {
   }
 
   @Patch(':id')
+  @RequireApiKeyType('SECRET')
   @ApiOperation({
     summary: 'Update location pin and metadata (FR1–FR3)',
     description:
@@ -139,6 +143,7 @@ export class LocationsController {
   }
 
   @Delete(':id')
+  @RequireApiKeyType('SECRET')
   @ApiOperation({
     summary: 'Delete a location record',
     description: 'Deletes a location record and its version history.',

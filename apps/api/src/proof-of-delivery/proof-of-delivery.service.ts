@@ -36,7 +36,8 @@ export class ProofOfDeliveryService {
       if (existingDelivery?.expectedOtp) {
         otpVerified = existingDelivery.expectedOtp.trim() === trimmedOtp;
       } else {
-        otpVerified = /^\d{4,6}$/.test(trimmedOtp);
+        // No expected OTP was provisioned on this delivery order; cannot claim OTP verified
+        otpVerified = false;
       }
     }
 
@@ -44,7 +45,11 @@ export class ProofOfDeliveryService {
     const rawData = `${merchantId}-${trackingReference}-${latitude}-${longitude}-${Date.now()}`;
     const verificationHash = `SHA256: ${crypto.createHash('sha256').update(rawData).digest('hex').slice(0, 12)}`;
 
-    const statusCategory = otpVerified || callAttempts === 0 ? 'TRUSTED' : 'FLAGGED';
+    // Status is TRUSTED if expected OTP was verified, or if no OTP was required and call attempts <= 2
+    const expectedOtpRequired = Boolean(existingDelivery?.expectedOtp);
+    const statusCategory = expectedOtpRequired
+      ? (otpVerified ? 'TRUSTED' : 'FLAGGED')
+      : (callAttempts <= 2 ? 'TRUSTED' : 'FLAGGED');
 
     // Store POD in database and update delivery if found
     const proof = await this.prisma.$transaction(async (tx) => {

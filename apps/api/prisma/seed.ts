@@ -20,20 +20,29 @@ function hashPassword(password: string): string {
 }
 
 async function main() {
+  if (process.env.NODE_ENV === 'production' && process.env.SEED_DEMO_DATA !== 'true') {
+    console.warn(
+      'WARNING: Seed aborted. Seeding demo accounts and known credentials in production is prohibited unless SEED_DEMO_DATA=true is explicitly set.',
+    );
+    return;
+  }
+
   console.log('Seeding database for Landmaka Phase 1 & 2 Pilot...');
 
   // 1. Seed or find Pilot Merchant
   const pilotMerchant = await prisma.merchant.upsert({
-    where: { apiKey: 'lm_test_key_pilot_01' },
+    where: { slug: 'pilot-partner-logistics' },
     update: {
-      clientKey: 'lm_client_test_key_pilot_01',
+      apiKey: null,
+      clientKey: null,
       profile: 'logistics',
       corridor: 'Lekki Phase 1 Corridor',
     },
     create: {
       name: 'Pilot Partner Logistics',
-      apiKey: 'lm_test_key_pilot_01',
-      clientKey: 'lm_client_test_key_pilot_01',
+      slug: 'pilot-partner-logistics',
+      apiKey: null,
+      clientKey: null,
       webhookUrl: 'https://pilot-partner.example.com/webhooks/deliveries',
       rateLimitTier: 'tier_1_pilot',
       profile: 'logistics',
@@ -41,7 +50,51 @@ async function main() {
     },
   });
 
-  console.log(`Merchant ready: ${pilotMerchant.name} (Key: ${pilotMerchant.apiKey})`);
+  console.log(`Merchant ready: ${pilotMerchant.name}`);
+
+  // Seed ApiKey records with hashes for pilotMerchant
+  const pilotSecretKey = 'lm_test_key_pilot_01';
+  const pilotClientKey = 'lm_client_test_key_pilot_01';
+  const secretHash = crypto.createHash('sha256').update(pilotSecretKey).digest('hex');
+  const clientHash = crypto.createHash('sha256').update(pilotClientKey).digest('hex');
+
+  await prisma.apiKey.upsert({
+    where: { keyHash: secretHash },
+    update: {
+      keyPrefix: 'lm_test_',
+      last4: 't_01',
+      isActive: true,
+    },
+    create: {
+      merchantId: pilotMerchant.id,
+      name: 'Pilot Master Key',
+      keyHash: secretHash,
+      keyPrefix: 'lm_test_',
+      last4: 't_01',
+      type: 'SECRET',
+      isActive: true,
+      rateLimitPerMin: 5000,
+    },
+  });
+
+  await prisma.apiKey.upsert({
+    where: { keyHash: clientHash },
+    update: {
+      keyPrefix: 'lm_clie',
+      last4: 't_01',
+      isActive: true,
+    },
+    create: {
+      merchantId: pilotMerchant.id,
+      name: 'Pilot Client Key',
+      keyHash: clientHash,
+      keyPrefix: 'lm_clie',
+      last4: 't_01',
+      type: 'PUBLIC',
+      isActive: true,
+      rateLimitPerMin: 2000,
+    },
+  });
 
   // Seed Demo Accounts: Platform Admin and Business Merchant
   const demoAccounts = [

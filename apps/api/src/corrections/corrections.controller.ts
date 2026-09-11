@@ -22,12 +22,14 @@ import { CorrectionsService } from './corrections.service.js';
 import { CreateCorrectionDto } from './dto/create-correction.dto.js';
 import { QueryCorrectionsDto } from './dto/query-corrections.dto.js';
 import { ApiKeyGuard } from '../auth/api-key.guard.js';
+import { RequireApiKeyType } from '../auth/require-api-key-type.decorator.js';
 import { CurrentMerchant } from '../auth/current-merchant.decorator.js';
 import type { Merchant } from '../generated/prisma/client.js';
 
 @ApiTags('Corrections & Audit Loop')
 @ApiSecurity('x-api-key')
 @UseGuards(ApiKeyGuard)
+@RequireApiKeyType('SECRET')
 @Controller('api/v1/corrections')
 export class CorrectionsController {
   constructor(private readonly correctionsService: CorrectionsService) {}

@@ -22,6 +22,9 @@ describe('WebhooksService', () => {
       location: {
         findFirst: vi.fn().mockResolvedValue(null),
       },
+      dispatchHub: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
     };
 
     service = new WebhooksService(mockPrisma as PrismaService);
@@ -82,4 +85,20 @@ describe('WebhooksService', () => {
     expect(mockPrisma.webhookLog.create).toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
+
+  it('should reject private loopback or metadata endpoints for SSRF protection in production', async () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      await expect(
+        service.updateWebhook('mer_123', { webhookUrl: 'http://169.254.169.254/latest/meta-data' }),
+      ).rejects.toThrow();
+      await expect(
+        service.updateWebhook('mer_123', { webhookUrl: 'http://127.0.0.1:5432' }),
+      ).rejects.toThrow();
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
+  });
 });
+

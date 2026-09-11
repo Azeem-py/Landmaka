@@ -439,6 +439,8 @@ export class CustomersService {
     const webUrl = process.env.WEB_URL || 'http://localhost:3000';
     const consentUrl = `${webUrl}/lite/consent?token=${consentToken}`;
 
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7-day expiry
+
     // 4. Create pending consent record
     const consent = await this.prisma.customerConsent.create({
       data: {
@@ -449,6 +451,7 @@ export class CustomersService {
         consentToken,
         channel: 'MERCHANT_API',
         inviteEmail: dto.customerEmail ? dto.customerEmail.toLowerCase().trim() : null,
+        expiresAt,
       },
     });
 
@@ -576,6 +579,14 @@ export class CustomersService {
       throw new NotFoundException('Consent invitation link is invalid or has expired.');
     }
 
+    if (consent.expiresAt && consent.expiresAt < new Date()) {
+      throw new NotFoundException('Consent invitation link has expired.');
+    }
+
+    if (consent.status === 'REVOKED' || consent.status === 'EXPIRED') {
+      throw new NotFoundException('Consent invitation link has already been revoked or expired.');
+    }
+
     return consent;
   }
 
@@ -591,6 +602,14 @@ export class CustomersService {
 
     if (!consent) {
       throw new NotFoundException('Invalid consent token.');
+    }
+
+    if (consent.expiresAt && consent.expiresAt < new Date()) {
+      throw new NotFoundException('Consent invitation link has expired.');
+    }
+
+    if (consent.status === 'REVOKED' || consent.status === 'EXPIRED') {
+      throw new NotFoundException('Consent invitation link is no longer valid.');
     }
 
     // 1. Update customer name if provided
@@ -706,23 +725,37 @@ export class CustomersService {
   }
 
   // --- WhatsApp Delivery Pass / Public Link ---
-  async getPublicPass(tokenOrId: string) {
-    // Look up either by consent token, or customer location id
-    const location = await this.prisma.customerLocation.findFirst({
-      where: { id: tokenOrId },
+  async getPublicPass(consentToken: string) {
+    // Only resolve via active, non-expired, non-revoked consent token (prevent enumerable unauthenticated raw locationId lookups)
+    const consent = await this.prisma.customerConsent.findFirst({
+      where: { consentToken },
       include: {
-        customer: {
-          select: {
-            fullName: true,
-            phoneNumber: true,
+        customerLocation: {
+          include: {
+            customer: {
+              select: {
+                fullName: true,
+                phoneNumber: true,
+              },
+            },
           },
         },
       },
     });
 
-    if (!location) {
-      throw new NotFoundException('Delivery pass not found or link expired.');
+    if (!consent || !consent.customerLocation) {
+      throw new NotFoundException('Delivery pass not found or invalid token.');
     }
+
+    if (consent.expiresAt && consent.expiresAt < new Date()) {
+      throw new NotFoundException('Delivery pass link has expired.');
+    }
+
+    if (consent.status === 'REVOKED' || consent.status === 'EXPIRED') {
+      throw new NotFoundException('Delivery pass has been revoked or expired.');
+    }
+
+    const location = consent.customerLocation;
 
     return {
       id: location.id,

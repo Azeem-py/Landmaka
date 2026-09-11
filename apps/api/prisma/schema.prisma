@@ -40,7 +40,7 @@ model Merchant {
   id            String            @id @default(cuid())
   name          String
   slug          String?           @unique
-  apiKey        String            @unique @map("api_key")
+  apiKey        String?           @unique @map("api_key")
   clientKey     String?           @unique @map("client_key")
   webhookUrl    String?           @map("webhook_url")
   rateLimitTier String            @default("standard") @map("rate_limit_tier")
@@ -92,7 +92,9 @@ model ApiKey {
   merchantId      String   @map("merchant_id")
   merchant        Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
   name            String
-  key             String   @unique
+  keyHash         String   @unique @map("key_hash")
+  keyPrefix       String?  @map("key_prefix")
+  last4           String?
   type            String   @default("SECRET") // "SECRET" | "PUBLIC"
   environment     String   @default("production") // "production" | "staging" | "sandbox"
   rateLimitPerMin Int      @default(1000) @map("rate_limit_per_min")
@@ -102,7 +104,7 @@ model ApiKey {
   updatedAt       DateTime @updatedAt @map("updated_at")
 
   @@index([merchantId])
-  @@index([key])
+  @@index([keyHash])
   @@map("api_keys")
 }
 
@@ -175,6 +177,7 @@ model Delivery {
   proofs                 ProofOfDelivery[]
 
   @@index([merchantId])
+  @@index([trackingReference])
   @@index([isBaseline])
   @@index([status])
   @@map("deliveries")

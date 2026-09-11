@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
+import crypto from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { UpdateWebhookDto } from './dto/update-webhook.dto.js';
 import type { TestWebhookDto } from './dto/test-webhook.dto.js';
@@ -13,6 +14,59 @@ export class WebhooksService {
     'delivery.delivered',
     'delivery.failed',
   ];
+
+  private getWebhookSigningSecret(merchantId: string): string {
+    const baseSecret =
+      process.env.WEBHOOK_SIGNING_SECRET ||
+      process.env.JWT_SECRET ||
+      'landmaka_wh_signing_secret_prod_secure';
+    return crypto.createHmac('sha256', baseSecret).update(merchantId).digest('hex');
+  }
+
+  /**
+   * SSRF Guard: Blocks attempts to target internal RFC1918, loopback, or cloud metadata endpoints.
+   */
+  private validateWebhookUrl(urlStr: string): void {
+    let parsed: URL;
+    try {
+      parsed = new URL(urlStr);
+    } catch {
+      throw new BadRequestException('Invalid webhook URL format.');
+    }
+
+    const isProduction = process.env.NODE_ENV === 'production';
+    if (isProduction && parsed.protocol !== 'https:') {
+      throw new BadRequestException(
+        'In production, webhook destination URLs must use secure HTTPS.',
+      );
+    }
+
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new BadRequestException(
+        'Webhook URL must use HTTP or HTTPS protocol.',
+      );
+    }
+
+    const host = parsed.hostname.toLowerCase();
+
+    // Check loopback, private IPv4, link-local, cloud metadata
+    const isPrivate =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.') ||
+      host === '::1' ||
+      host.startsWith('fe80:') ||
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host);
+
+    if (isPrivate) {
+      throw new BadRequestException(
+        'Invalid webhook destination URL: private IP ranges, loopback, and internal network addresses are prohibited for security.',
+      );
+    }
+  }
 
   async getWebhookConfig(merchantId: string) {
     const merchant = await this.prisma.merchant.findUnique({
@@ -34,9 +88,12 @@ export class WebhooksService {
   }
 
   async updateWebhook(merchantId: string, dto: UpdateWebhookDto) {
+    const trimmedUrl = dto.webhookUrl.trim();
+    this.validateWebhookUrl(trimmedUrl);
+
     const updated = await this.prisma.merchant.update({
       where: { id: merchantId },
-      data: { webhookUrl: dto.webhookUrl.trim() },
+      data: { webhookUrl: trimmedUrl },
       select: { webhookUrl: true },
     });
 
@@ -59,6 +116,9 @@ export class WebhooksService {
         'No webhook destination URL configured. Please set a destination URL first.',
       );
     }
+
+    // Enforce SSRF validation
+    this.validateWebhookUrl(targetUrl);
 
     const event = dto.event || 'delivery.delivered';
 
@@ -106,6 +166,13 @@ export class WebhooksService {
       data: eventData,
     };
 
+    const serializedPayload = JSON.stringify(payload);
+    const signingKey = this.getWebhookSigningSecret(merchantId);
+    const signature = crypto
+      .createHmac('sha256', signingKey)
+      .update(serializedPayload)
+      .digest('hex');
+
     let statusCode = 200;
     let dispatchError: string | null = null;
     try {
@@ -117,9 +184,12 @@ export class WebhooksService {
         headers: {
           'Content-Type': 'application/json',
           'User-Agent': 'Landmaka-Webhooks/1.0',
+          'X-Landmaka-Signature': `sha256=${signature}`,
+          'X-Landmaka-Event': event,
         },
-        body: JSON.stringify(payload),
+        body: serializedPayload,
         signal: controller.signal,
+        redirect: 'manual',
       });
 
       clearTimeout(timeoutId);

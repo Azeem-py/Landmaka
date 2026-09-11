@@ -26,6 +26,7 @@ import { AdminService } from './admin.service.js';
 import { ApiKeyGuard } from '../auth/api-key.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
+import { RequireApiKeyType } from '../auth/require-api-key-type.decorator.js';
 import {
   CreateBusinessDto,
   UpdateBusinessStatusDto,
@@ -48,6 +49,7 @@ import {
 @ApiTags('Admin Mission Control')
 @ApiSecurity('x-api-key')
 @UseGuards(ApiKeyGuard, RolesGuard)
+@RequireApiKeyType('SECRET')
 @Roles('ADMIN', 'SUPERADMIN')
 @Controller('api/v1/admin')
 export class AdminController {

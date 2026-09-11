@@ -12,12 +12,14 @@ import { ZonesService, type ZoneCheckResult } from './zones.service.js';
 import { CreateZoneDto } from './dto/create-zone.dto.js';
 import { CheckCoordinateDto } from './dto/check-coordinate.dto.js';
 import { ApiKeyGuard } from '../auth/api-key.guard.js';
+import { RequireApiKeyType } from '../auth/require-api-key-type.decorator.js';
 import { CurrentMerchant } from '../auth/current-merchant.decorator.js';
 import type { Merchant } from '../generated/prisma/client.js';
 
 @ApiTags('Zones (Pilot Scoping)')
 @ApiSecurity('x-api-key')
 @UseGuards(ApiKeyGuard)
+@RequireApiKeyType('SECRET')
 @Controller('api/v1/zones')
 export class ZonesController {
   constructor(private readonly zonesService: ZonesService) {}

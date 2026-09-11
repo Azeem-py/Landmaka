@@ -60,6 +60,9 @@ describe('AdminService', () => {
       count: vi.fn(),
       findMany: vi.fn(),
     },
+    proofOfDelivery: {
+      count: vi.fn().mockResolvedValue(0),
+    },
     correction: {
       count: vi.fn(),
       findMany: vi.fn(),

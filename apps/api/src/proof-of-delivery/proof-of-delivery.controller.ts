@@ -20,12 +20,14 @@ import { ProofOfDeliveryService } from './proof-of-delivery.service.js';
 import { CreateProofOfDeliveryDto } from './dto/create-proof-of-delivery.dto.js';
 import { QueryProofOfDeliveryDto } from './dto/query-proof-of-delivery.dto.js';
 import { ApiKeyGuard } from '../auth/api-key.guard.js';
+import { RequireApiKeyType } from '../auth/require-api-key-type.decorator.js';
 import { CurrentMerchant } from '../auth/current-merchant.decorator.js';
 import type { Merchant } from '../generated/prisma/client.js';
 
 @ApiTags('Proof of Delivery (POD Evidence)')
 @ApiSecurity('x-api-key')
 @UseGuards(ApiKeyGuard)
+@RequireApiKeyType('SECRET')
 @Controller('api/v1/proof-of-delivery')
 export class ProofOfDeliveryController {
   constructor(

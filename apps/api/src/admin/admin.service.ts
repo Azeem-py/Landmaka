@@ -1,6 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import crypto from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  hashApiKey,
+  formatMaskedKey,
+} from '../common/utils/api-key-crypto.util.js';
 import type {
   CreateBusinessDto,
   UpdateBusinessRatesDto,
@@ -357,8 +361,8 @@ export class AdminService {
         data: {
           name: dto.name,
           slug,
-          apiKey: secretKey,
-          clientKey,
+          apiKey: null,
+          clientKey: null,
           corridor: dto.corridor || 'Lagos Metro',
           deliveryTier: dto.tier || 'Growth',
           category: dto.category || '3PL Logistics',
@@ -375,7 +379,9 @@ export class AdminService {
         data: {
           merchantId: m.id,
           name: 'Default Production Key',
-          key: secretKey,
+          keyHash: hashApiKey(secretKey),
+          keyPrefix: 'sk_live_',
+          last4: secretKey.slice(-4),
           type: 'SECRET',
           rateLimitPerMin: 1500,
           isActive: true,
@@ -534,8 +540,9 @@ export class AdminService {
     });
 
     let results = keys.map((k) => {
-      const prefix = k.key.slice(0, 10);
-      const masked = `${prefix}••••••••••••${k.key.slice(-4)}`;
+      const prefix = k.keyPrefix || (k.type === 'PUBLIC' ? 'pk_live_' : 'sk_live_');
+      const last4 = k.last4 || '••••';
+      const masked = formatMaskedKey(prefix, last4);
       return {
         id: k.id,
         keyPrefix: prefix,
@@ -583,12 +590,16 @@ export class AdminService {
     const env = dto.environment || 'production';
     const keyPrefix = env === 'production' ? 'sk_live_' : env === 'staging' ? 'sk_stage_' : 'sk_test_';
     const secretKey = `${keyPrefix}${crypto.randomBytes(18).toString('base64url')}`;
+    const keyHash = hashApiKey(secretKey);
+    const last4 = secretKey.slice(-4);
 
     const newKey = await this.prisma.apiKey.create({
       data: {
         merchantId: dto.businessId,
         name: dto.label,
-        key: secretKey,
+        keyHash,
+        keyPrefix,
+        last4,
         type: 'SECRET',
         environment: env,
         rateLimitPerMin: dto.rateLimitPerMin || 1000,
@@ -606,8 +617,8 @@ export class AdminService {
 
     return {
       id: newKey.id,
-      key: newKey.key,
-      maskedKey: `${newKey.key.slice(0, 10)}••••••••••••${newKey.key.slice(-4)}`,
+      key: secretKey,
+      maskedKey: formatMaskedKey(keyPrefix, last4),
       label: newKey.name,
       environment: newKey.environment,
       rateLimitPerMin: newKey.rateLimitPerMin,
@@ -632,11 +643,17 @@ export class AdminService {
 
     // Create rotated key
     const newSecret = `sk_live_${crypto.randomBytes(18).toString('base64url')}`;
+    const keyHash = hashApiKey(newSecret);
+    const keyPrefix = 'sk_live_';
+    const last4 = newSecret.slice(-4);
+
     const newKey = await this.prisma.apiKey.create({
       data: {
         merchantId: existing.merchantId,
         name: `${existing.name} (Rotated)`,
-        key: newSecret,
+        keyHash,
+        keyPrefix,
+        last4,
         type: existing.type,
         rateLimitPerMin: existing.rateLimitPerMin,
         isActive: true,
@@ -654,7 +671,7 @@ export class AdminService {
     return {
       oldKeyId: existing.id,
       newKeyId: newKey.id,
-      newKey: newKey.key,
+      newKey: newSecret,
       label: newKey.name,
       rateLimitPerMin: newKey.rateLimitPerMin,
     };

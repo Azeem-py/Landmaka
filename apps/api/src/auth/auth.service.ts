@@ -5,12 +5,16 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import crypto from 'crypto';
+import crypto from 'node:crypto';
+import util from 'node:util';
 import type { Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { OnboardDto } from './dto/onboard.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { User, Merchant } from '../generated/prisma/client.js';
+import { generateApiKey } from '../common/utils/api-key-crypto.util.js';
+
+const scryptAsync = util.promisify(crypto.scrypt);
 
 @Injectable()
 export class AuthService {
@@ -19,18 +23,18 @@ export class AuthService {
     private readonly jwtService: JwtService,
   ) {}
 
-  // Password hashing utility using scrypt and crypto
-  hashPassword(password: string): string {
+  // Asynchronous password hashing utility using scrypt and crypto (non-blocking)
+  async hashPassword(password: string): Promise<string> {
     const salt = crypto.randomBytes(16).toString('hex');
-    const derivedKey = crypto.scryptSync(password, salt, 64);
+    const derivedKey = (await scryptAsync(password, salt, 64)) as Buffer;
     return `${salt}:${derivedKey.toString('hex')}`;
   }
 
-  verifyPassword(password: string, storedHash: string): boolean {
+  async verifyPassword(password: string, storedHash: string): Promise<boolean> {
     const [salt, key] = storedHash.split(':');
     if (!salt || !key) return false;
     const keyBuffer = Buffer.from(key, 'hex');
-    const derivedKey = crypto.scryptSync(password, salt, 64);
+    const derivedKey = (await scryptAsync(password, salt, 64)) as Buffer;
     return crypto.timingSafeEqual(keyBuffer, derivedKey);
   }
 
@@ -40,6 +44,7 @@ export class AuthService {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
+      path: '/',
       maxAge: 1000 * 60 * 60 * 24 * 7, // 7 days
     });
   }
@@ -115,15 +120,24 @@ export class AuthService {
       );
     }
 
-    const tenantSlug =
+    let tenantSlug =
       dto.orgName
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '') || `workspace-${Date.now().toString().slice(-4)}`;
 
-    const secretKey = `sk_live_${crypto.randomBytes(16).toString('hex')}`;
-    const clientKey = `pk_live_${crypto.randomBytes(16).toString('hex')}`;
-    const passwordHash = this.hashPassword(dto.password);
+    const existingSlug = await this.prisma.merchant.findUnique({
+      where: { slug: tenantSlug },
+    });
+    if (existingSlug) {
+      tenantSlug = `${tenantSlug}-${crypto.randomBytes(2).toString('hex')}`;
+    }
+
+    const secretKeyGen = generateApiKey('SECRET');
+    const clientKeyGen = generateApiKey('PUBLIC');
+    const secretKey = secretKeyGen.rawKey;
+    const clientKey = clientKeyGen.rawKey;
+    const passwordHash = await this.hashPassword(dto.password);
 
     const corridorCoords = await this.getCorridorCoordinates(dto.corridor);
     const boundaryGeoJson = JSON.stringify({
@@ -138,8 +152,8 @@ export class AuthService {
         data: {
           name: dto.orgName.trim(),
           slug: tenantSlug,
-          apiKey: secretKey,
-          clientKey,
+          apiKey: null,
+          clientKey: null,
           webhookUrl: dto.webhookUrl?.trim() || null,
           rateLimitTier: dto.deliveryTier.includes('Enterprise')
             ? 'tier_enterprise'
@@ -169,7 +183,9 @@ export class AuthService {
         data: {
           merchantId: merchant.id,
           name: 'Master Secret Key',
-          key: secretKey,
+          keyHash: secretKeyGen.keyHash,
+          keyPrefix: secretKeyGen.keyPrefix,
+          last4: secretKeyGen.last4,
           type: 'SECRET',
           rateLimitPerMin: dto.deliveryTier.includes('Enterprise') ? 5000 : 1000,
         },
@@ -180,7 +196,9 @@ export class AuthService {
         data: {
           merchantId: merchant.id,
           name: 'Client-Side Key',
-          key: clientKey,
+          keyHash: clientKeyGen.keyHash,
+          keyPrefix: clientKeyGen.keyPrefix,
+          last4: clientKeyGen.last4,
           type: 'PUBLIC',
           rateLimitPerMin: 2000,
         },
@@ -253,7 +271,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password.');
     }
 
-    const isValid = this.verifyPassword(dto.password, user.passwordHash);
+    const isValid = await this.verifyPassword(dto.password, user.passwordHash);
     if (!isValid) {
       throw new UnauthorizedException('Invalid email or password.');
     }
@@ -291,11 +309,14 @@ export class AuthService {
   }
 
   logout(res: Response) {
-    res.clearCookie('access_token', {
+    const opts = {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-    });
+      sameSite: 'lax' as const,
+      path: '/',
+    };
+    res.clearCookie('access_token', opts);
+    res.clearCookie('lm_token', opts);
     return { success: true, message: 'Logged out successfully.' };
   }
 

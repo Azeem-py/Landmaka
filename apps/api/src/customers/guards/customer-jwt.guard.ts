@@ -35,7 +35,7 @@ export class CustomerJwtGuard implements CanActivate {
 
     try {
       const payload = this.jwtService.verify(token);
-      if (payload.role !== 'CUSTOMER' && !payload.sub) {
+      if (payload.role !== 'CUSTOMER' || !payload.sub || (payload.iss && payload.iss !== 'landmaka:customer')) {
         throw new UnauthorizedException('Invalid customer token.');
       }
 
