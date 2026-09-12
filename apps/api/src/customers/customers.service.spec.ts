@@ -2,11 +2,13 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { CustomersService } from './customers.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { JwtService } from '@nestjs/jwt';
+import type { ResendEmailService } from './resend-email.service.js';
 
 describe('CustomersService', () => {
   let service: CustomersService;
   let prismaMock: any;
   let jwtServiceMock: any;
+  let resendEmailServiceMock: any;
 
   beforeEach(() => {
     prismaMock = {
@@ -50,9 +52,15 @@ describe('CustomersService', () => {
       verify: vi.fn().mockReturnValue({ sub: 'cust_1', role: 'CUSTOMER' }),
     };
 
+    resendEmailServiceMock = {
+      sendOtpEmail: vi.fn().mockResolvedValue({ success: true, id: 'resend_email_123' }),
+      sendConsentInviteEmail: vi.fn().mockResolvedValue({ success: true, id: 'resend_invite_123' }),
+    };
+
     service = new CustomersService(
       prismaMock as unknown as PrismaService,
       jwtServiceMock as unknown as JwtService,
+      resendEmailServiceMock as unknown as ResendEmailService,
     );
   });
 
@@ -62,7 +70,7 @@ describe('CustomersService', () => {
     expect(service.normalizePhone('+234 801-234-5678')).toBe('+2348012345678');
   });
 
-  it('should request mocked OTP 123456', async () => {
+  it('should request mocked OTP 123456 for SMS phone numbers', async () => {
     prismaMock.customerOtp.create.mockResolvedValue({
       id: 'otp_1',
       identifier: '+2348012345678',
@@ -74,7 +82,32 @@ describe('CustomersService', () => {
     expect(result.code).toBe('123456');
     expect(result.isMocked).toBe(true);
     expect(prismaMock.customerOtp.create).toHaveBeenCalled();
+    expect(resendEmailServiceMock.sendOtpEmail).not.toHaveBeenCalled();
   });
+
+  it('should send real OTP email via Resend when identifier is an email address', async () => {
+    prismaMock.customerOtp.create.mockResolvedValue({
+      id: 'otp_2',
+      identifier: 'customer@example.com',
+      code: '891234',
+    });
+
+    const result = await service.requestOtp({ identifier: 'Customer@example.com' });
+    expect(result.success).toBe(true);
+    expect(result.isMocked).toBe(false);
+    expect(resendEmailServiceMock.sendOtpEmail).toHaveBeenCalledWith(
+      'customer@example.com',
+      expect.stringMatching(/^\d{6}$/),
+    );
+    expect(prismaMock.customerOtp.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          identifier: 'customer@example.com',
+        }),
+      }),
+    );
+  });
+
 
   it('should verify OTP and issue JWT session token', async () => {
     prismaMock.customer.findFirst.mockResolvedValue(null);

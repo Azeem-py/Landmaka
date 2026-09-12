@@ -133,7 +133,8 @@ export class RoutingService {
       .map((p) => `${p.longitude},${p.latitude}`)
       .join(';');
 
-    const url = `${this.osrmBaseUrl}/trip/v1/driving/${coordString}?source=first&roundtrip=${roundTrip}&overview=full&geometries=geojson&steps=false`;
+    const destinationParam = destination && !roundTrip ? '&destination=last' : '';
+    const url = `${this.osrmBaseUrl}/trip/v1/driving/${coordString}?source=first${destinationParam}&roundtrip=${roundTrip}&overview=full&geometries=geojson&steps=false`;
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 2500);

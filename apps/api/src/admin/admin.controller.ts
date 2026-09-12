@@ -50,7 +50,7 @@ import {
 @ApiSecurity('x-api-key')
 @UseGuards(ApiKeyGuard, RolesGuard)
 @RequireApiKeyType('SECRET')
-@Roles('ADMIN', 'SUPERADMIN')
+@Roles('SUPERADMIN', 'ADMIN')
 @Controller('api/v1/admin')
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}

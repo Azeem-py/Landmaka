@@ -100,5 +100,48 @@ describe('WebhooksService', () => {
       process.env.NODE_ENV = originalEnv;
     }
   });
+
+  it('should dispatch live delivery webhook event successfully and create log', async () => {
+    mockPrisma.merchant.findUnique.mockResolvedValue({
+      id: 'mer_123',
+      name: 'Gourmet Foods',
+      webhookUrl: 'https://api.merchant.com/webhooks',
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }));
+
+    const result = await service.dispatch('mer_123', 'delivery.delivered', {
+      trackingReference: 'LM-TEST-123',
+      status: 'DELIVERED',
+    });
+
+    expect(result.dispatched).toBe(true);
+    expect(result.statusCode).toBe(200);
+    expect(mockPrisma.webhookLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          merchantId: 'mer_123',
+          event: 'delivery.delivered',
+          statusCode: 200,
+        }),
+      }),
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it('should gracefully handle dispatch when merchant has no webhookUrl', async () => {
+    mockPrisma.merchant.findUnique.mockResolvedValue({
+      id: 'mer_123',
+      name: 'Gourmet Foods',
+      webhookUrl: null,
+    });
+
+    const result = await service.dispatch('mer_123', 'delivery.delivered', {
+      trackingReference: 'LM-TEST-123',
+    });
+
+    expect(result.dispatched).toBe(false);
+    expect(result.error).toContain('No webhook URL configured');
+  });
 });
+
 

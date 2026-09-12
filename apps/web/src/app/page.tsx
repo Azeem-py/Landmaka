@@ -10,7 +10,7 @@ export default async function RootPage() {
     redirect('/login');
   }
 
-  if (role === 'ADMIN' || role === 'SUPERADMIN') {
+  if (role === 'SUPERADMIN') {
     redirect('/admin');
   }
 

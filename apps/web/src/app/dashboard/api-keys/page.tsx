@@ -15,6 +15,7 @@ export default function ApiKeysPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
+  const [newKeyModal, setNewKeyModal] = useState<{ rawKey: string; name: string; type: string } | null>(null);
 
   const { data: serverKeys, isLoading, isError, error, refetch } = useApiKeys();
   const createApiKeyMutation = useCreateApiKey();
@@ -45,6 +46,14 @@ export default function ApiKeysPage() {
           toast.success(res.message || 'API key generated.');
           reset();
           setIsCreating(false);
+          const secret = res.key?.rawKey || res.key?.key;
+          if (secret && !secret.includes('••')) {
+            setNewKeyModal({
+              rawKey: secret,
+              name: res.key.name,
+              type: res.key.type,
+            });
+          }
         },
         onError: (e) => toast.error(e.message),
       },
@@ -197,11 +206,13 @@ export default function ApiKeysPage() {
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <code className="font-mono-sm text-xs bg-surface-container-lowest px-2 py-1 rounded border border-outline-variant/40 text-primary">
+                    <span className="text-[10px] text-on-surface-variant font-mono uppercase tracking-wider">Masked:</span>
+                    <code className="font-mono-sm text-xs bg-surface-container-lowest px-2 py-1 rounded border border-outline-variant/40 text-on-surface-variant">
                       {k.key}
                     </code>
                     <button
                       onClick={() => handleCopy(k.id, k.key)}
+                      title="Copy masked key identifier"
                       className="p-1 rounded hover:bg-surface-container text-on-surface-variant text-xs flex items-center gap-1 cursor-pointer"
                     >
                       <span className="material-symbols-outlined text-[16px]">
@@ -224,13 +235,13 @@ export default function ApiKeysPage() {
                   <button
                     onClick={() => handleRevoke(k.id)}
                     disabled={deleteApiKeyMutation.isPending}
-                    className={`px-2.5 py-1 rounded border text-xs font-medium transition-colors cursor-pointer disabled:opacity-60 ${
+                    className={`px-3 py-1 rounded-md text-xs font-label-caps font-bold transition-all cursor-pointer ${
                       confirmRevokeId === k.id
-                        ? 'bg-error text-on-error border-error font-bold'
-                        : 'bg-surface-container-lowest border-outline-variant/40 hover:bg-error-container hover:text-on-error-container text-error'
+                        ? 'bg-error text-on-error animate-pulse'
+                        : 'bg-surface-container-high text-on-surface-variant hover:text-error hover:bg-error/10'
                     }`}
                   >
-                    {confirmRevokeId === k.id ? 'Click again to confirm revoke' : 'Revoke'}
+                    {confirmRevokeId === k.id ? 'Confirm Revoke?' : 'Revoke Key'}
                   </button>
                 </div>
               </div>
@@ -247,7 +258,7 @@ export default function ApiKeysPage() {
         </p>
 
         <pre className="p-4 rounded-lg bg-[#0b1424] text-slate-200 font-mono-sm text-xs overflow-x-auto">
-{`curl -X POST http://localhost:3001/api/v1/locations \\
+{`curl -X POST http://localhost:9009/api/v1/locations \\
   -H "Content-Type: application/json" \\
   -H "x-api-key: <your-key>" \\
   -d '{
@@ -259,6 +270,54 @@ export default function ApiKeysPage() {
   }'`}
         </pre>
       </div>
+
+      {/* Newly Generated API Key Reveal Modal */}
+      {newKeyModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-surface-container-lowest rounded-2xl border border-outline-variant/40 p-6 max-w-lg w-full shadow-2xl space-y-4">
+            <div className="flex items-center gap-3 text-primary">
+              <span className="material-symbols-outlined text-2xl">key</span>
+              <h3 className="font-headline-sm font-bold text-on-surface">Secret Key Generated</h3>
+            </div>
+            
+            <p className="text-xs text-on-surface-variant leading-relaxed">
+              Please copy your full secret key now. For security purposes, <strong className="text-amber-600 font-semibold">it will never be displayed in full again</strong>. If lost, you will need to revoke it and generate a new key.
+            </p>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider">
+                  {newKeyModal.name} ({newKeyModal.type})
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 font-medium">One-Time Display</span>
+              </div>
+              <div className="flex items-center gap-2 bg-surface-container-low p-2 rounded-lg border border-outline-variant/50">
+                <code className="text-xs font-mono text-primary flex-1 break-all select-all font-semibold">
+                  {newKeyModal.rawKey}
+                </code>
+                <button
+                  onClick={() => handleCopy('new-generated-secret', newKeyModal.rawKey)}
+                  className="px-3 py-1.5 bg-primary text-on-primary rounded-md text-xs font-medium hover:bg-primary/90 flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[16px]">
+                    {copiedId === 'new-generated-secret' ? 'check' : 'content_copy'}
+                  </span>
+                  <span>{copiedId === 'new-generated-secret' ? 'Copied!' : 'Copy Key'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="pt-3 flex justify-end">
+              <button
+                onClick={() => setNewKeyModal(null)}
+                className="px-4 py-2 bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+              >
+                I Have Saved My Secret Key
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

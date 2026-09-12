@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ProofOfDeliveryService } from './proof-of-delivery.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import type { WebhooksService } from '../webhooks/webhooks.service.js';
 
 describe('ProofOfDeliveryService', () => {
   let service: ProofOfDeliveryService;
   let mockPrisma: any;
+  let mockWebhooks: any;
 
   beforeEach(() => {
     mockPrisma = {
@@ -21,8 +23,16 @@ describe('ProofOfDeliveryService', () => {
       $transaction: vi.fn((cb) => cb(mockPrisma)),
     };
 
-    service = new ProofOfDeliveryService(mockPrisma as PrismaService);
+    mockWebhooks = {
+      dispatch: vi.fn().mockResolvedValue({ dispatched: true }),
+    };
+
+    service = new ProofOfDeliveryService(
+      mockPrisma as PrismaService,
+      mockWebhooks as WebhooksService,
+    );
   });
+
 
   it('should create proof of delivery with matching expected OTP', async () => {
     mockPrisma.delivery.findFirst.mockResolvedValue({
@@ -53,6 +63,15 @@ describe('ProofOfDeliveryService', () => {
       where: { id: 'dlv_9922' },
       data: expect.objectContaining({ status: 'DELIVERED' }),
     });
+    expect(mockWebhooks.dispatch).toHaveBeenCalledWith(
+      'mer_123',
+      'delivery.delivered',
+      expect.objectContaining({
+        status: 'DELIVERED',
+        trackingReference: 'KWK-LOS-9922',
+        otpVerified: true,
+      }),
+    );
   });
 
   it('should mark unverified and FLAGGED if OTP does not match expectedOtp', async () => {

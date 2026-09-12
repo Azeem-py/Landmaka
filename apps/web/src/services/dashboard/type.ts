@@ -159,6 +159,8 @@ export interface ApiKeyItem {
   merchantId?: string;
   name: string;
   key: string;
+  rawKey?: string;
+  maskedKey?: string;
   type: 'SECRET' | 'PUBLIC';
   rateLimitPerMin: number;
   isActive: boolean;

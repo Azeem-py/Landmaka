@@ -320,15 +320,27 @@ export default function DeliveriesPage() {
                       {item.callAttempts} calls
                     </td>
                     <td className="py-3.5 px-4 text-right">
-                      <button
-                        onClick={() => {
-                          setOutcomeFor(item.id);
-                          outcomeForm.reset({ status: 'DELIVERED', callAttempts: item.callAttempts });
-                        }}
-                        className="px-2.5 py-1 rounded bg-surface-container-low hover:bg-surface-container text-primary font-label-caps transition-colors font-semibold"
-                      >
-                        Outcome
-                      </button>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Link
+                          href={`/rider/tasks/${encodeURIComponent(item.id)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2.5 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 font-label-caps transition-colors font-semibold flex items-center gap-1"
+                          title="Open Rider Cockpit View"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">two_wheeler</span>
+                          <span>Rider App</span>
+                        </Link>
+                        <button
+                          onClick={() => {
+                            setOutcomeFor(item.id);
+                            outcomeForm.reset({ status: 'DELIVERED', callAttempts: item.callAttempts });
+                          }}
+                          className="px-2.5 py-1 rounded bg-surface-container-low hover:bg-surface-container text-primary font-label-caps transition-colors font-semibold"
+                        >
+                          Outcome
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

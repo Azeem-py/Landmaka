@@ -15,6 +15,7 @@ import { WebhooksModule } from './webhooks/webhooks.module.js';
 import { AdminModule } from './admin/admin.module.js';
 import { UploadsModule } from './uploads/uploads.module.js';
 import { CustomersModule } from './customers/customers.module.js';
+import { RiderModule } from './rider/rider.module.js';
 
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
@@ -42,6 +43,7 @@ import { APP_GUARD } from '@nestjs/core';
     AdminModule,
     UploadsModule,
     CustomersModule,
+    RiderModule,
   ],
   controllers: [AppController],
   providers: [

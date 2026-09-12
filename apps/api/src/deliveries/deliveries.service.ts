@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { WebhooksService } from '../webhooks/webhooks.service.js';
 import type { CreateDeliveryDto } from './dto/create-delivery.dto.js';
 import type { UpdateDeliveryDto } from './dto/update-delivery.dto.js';
 import type { RecordDeliveryOutcomeDto } from './dto/record-delivery-outcome.dto.js';
@@ -8,7 +9,60 @@ import type { Delivery, Prisma } from '../generated/prisma/client.js';
 
 @Injectable()
 export class DeliveriesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly webhooksService: WebhooksService,
+  ) {}
+
+  private getWebhookEventForStatus(status: string): string | null {
+    switch (status) {
+      case 'DELIVERED':
+        return 'delivery.delivered';
+      case 'FAILED':
+        return 'delivery.failed';
+      case 'IN_TRANSIT':
+        return 'delivery.en_route';
+      case 'DISPATCHED':
+        return 'delivery.assigned';
+      default:
+        return null;
+    }
+  }
+
+  private dispatchDeliveryWebhook(
+    merchantId: string,
+    event: string,
+    delivery: Delivery & { location?: any },
+  ): void {
+    const data = {
+      deliveryId: delivery.id,
+      trackingReference: delivery.trackingReference,
+      status: delivery.status,
+      recipientName: delivery.recipientName,
+      recipientPhone: delivery.recipientPhone,
+      isBaseline: delivery.isBaseline,
+      callAttempts: delivery.callAttempts,
+      failureReason: delivery.failureReason,
+      transitDurationMinutes: delivery.transitDurationMinutes,
+      notes: delivery.notes,
+      dispatchedAt: delivery.dispatchedAt,
+      completedAt: delivery.completedAt,
+      location: delivery.location
+        ? {
+            id: delivery.location.id,
+            latitude: delivery.location.latitude,
+            longitude: delivery.location.longitude,
+            landmarkText: delivery.location.landmarkText,
+            gateDescription: delivery.location.gateDescription,
+            unitPath: delivery.location.unitPath,
+          }
+        : null,
+    };
+
+    // Non-blocking dispatch
+    this.webhooksService.dispatch(merchantId, event, data).catch(() => {});
+  }
+
 
   /**
    * Registers a new delivery job for the merchant (supports both pre-pilot baseline and active pilot).
@@ -86,7 +140,7 @@ export class DeliveriesService {
       );
     }
 
-    return this.prisma.delivery.update({
+    const updated = await this.prisma.delivery.update({
       where: { id },
       data: {
         status: dto.status,
@@ -100,6 +154,13 @@ export class DeliveriesService {
         location: true,
       },
     });
+
+    const event = this.getWebhookEventForStatus(updated.status);
+    if (event) {
+      this.dispatchDeliveryWebhook(merchantId, event, updated);
+    }
+
+    return updated;
   }
 
   /**
@@ -182,7 +243,7 @@ export class DeliveriesService {
       dto.status === 'FAILED' ||
       dto.status === 'RESCHEDULED';
 
-    return this.prisma.delivery.update({
+    const updated = await this.prisma.delivery.update({
       where: { id },
       data: {
         ...(dto.status ? { status: dto.status } : {}),
@@ -207,5 +268,15 @@ export class DeliveriesService {
         location: true,
       },
     });
+
+    if (dto.status && dto.status !== existing.status) {
+      const event = this.getWebhookEventForStatus(dto.status);
+      if (event) {
+        this.dispatchDeliveryWebhook(merchantId, event, updated);
+      }
+    }
+
+    return updated;
   }
 }
+

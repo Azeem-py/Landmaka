@@ -48,6 +48,11 @@ export default function MapComponent({
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const routeLayerRef = useRef<L.Polyline | null>(null);
+  const onMapClickRef = useRef(onMapClick);
+
+  useEffect(() => {
+    onMapClickRef.current = onMapClick;
+  }, [onMapClick]);
 
   // Initialize Map
   useEffect(() => {
@@ -73,8 +78,8 @@ export default function MapComponent({
     markersLayerRef.current = L.layerGroup().addTo(map);
 
     map.on('click', (e: L.LeafletMouseEvent) => {
-      if (onMapClick) {
-        onMapClick({
+      if (onMapClickRef.current) {
+        onMapClickRef.current({
           latitude: Number(e.latlng.lat.toFixed(6)),
           longitude: Number(e.latlng.lng.toFixed(6)),
         });
@@ -87,7 +92,7 @@ export default function MapComponent({
       map.remove();
       mapInstanceRef.current = null;
     };
-  }, [onMapClick]);
+  }, []);
 
   // Update Markers and Route Lines
   useEffect(() => {

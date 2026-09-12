@@ -1,16 +1,19 @@
 import {
-  Injectable,
-  NotFoundException,
   BadRequestException,
-  UnauthorizedException,
   ConflictException,
+  ForbiddenException,
+  Injectable,
+  InternalServerErrorException,
   Logger,
+  NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import type { Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service.js';
-import {
+import { ResendEmailService } from './resend-email.service.js';
+import type {
   RequestOtpDto,
   VerifyOtpDto,
   CreateCustomerLocationDto,
@@ -20,7 +23,6 @@ import {
   MerchantVerifyConsentDto,
   SignConsentDto,
 } from './dto/customer.dto.js';
-import type { Customer, CustomerLocation, CustomerConsent } from '../generated/prisma/client.js';
 
 @Injectable()
 export class CustomersService {
@@ -29,6 +31,7 @@ export class CustomersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
+    private readonly resendEmailService: ResendEmailService,
   ) {}
 
   // Helper: Normalize Nigerian and international phone numbers
@@ -62,10 +65,11 @@ export class CustomersService {
     });
   }
 
-  // --- Customer Authentication (Mocked OTP) ---
+  // --- Customer Authentication (OTP System) ---
 
   async requestOtp(dto: RequestOtpDto) {
-    const normalized = dto.identifier.includes('@')
+    const isEmail = dto.identifier.includes('@');
+    const normalized = isEmail
       ? dto.identifier.toLowerCase().trim()
       : this.normalizePhone(dto.identifier);
 
@@ -73,27 +77,53 @@ export class CustomersService {
       throw new BadRequestException('A valid phone number or email is required.');
     }
 
-    // Mocked OTP per user instruction
-    const mockCode = '123456';
+    let otpCode: string;
+    let isMockEnabled: boolean;
+
+    if (isEmail) {
+      // Real email dispatch via Resend
+      const forceMockInTest =
+        process.env.NODE_ENV === 'test' && process.env.ENABLE_MOCK_OTP === 'true';
+      otpCode = forceMockInTest
+        ? '123456'
+        : Math.floor(100000 + Math.random() * 900000).toString();
+      isMockEnabled = false;
+
+      // Send real OTP email via Resend
+      await this.resendEmailService.sendOtpEmail(normalized, otpCode);
+      this.logger.log(`[CUSTOMER OTP] Dispatched Resend email code to ${normalized}`);
+    } else {
+      // SMS: keep mocked as requested by user
+      isMockEnabled =
+        process.env.NODE_ENV !== 'production' &&
+        process.env.ENABLE_MOCK_OTP !== 'false';
+      otpCode = isMockEnabled
+        ? '123456'
+        : Math.floor(100000 + Math.random() * 900000).toString();
+      this.logger.log(
+        `[CUSTOMER OTP (SMS MOCKED)] Dispatched code ${otpCode} to ${normalized} (isMock: ${isMockEnabled})`,
+      );
+    }
+
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 mins
 
-    // Upsert or record OTP
+    // Record OTP
     await this.prisma.customerOtp.create({
       data: {
         identifier: normalized,
-        code: mockCode,
+        code: otpCode,
         expiresAt,
       },
     });
 
-    this.logger.log(`[MOCK OTP] Sent code ${mockCode} to ${normalized}`);
-
     return {
       success: true,
-      message: `Verification code sent to ${this.maskPhone(normalized)}`,
+      message: isEmail
+        ? `Verification code sent to ${normalized} via email`
+        : `Verification code sent to ${this.maskPhone(normalized)}`,
       identifier: normalized,
-      code: mockCode,
-      isMocked: true,
+      code: isMockEnabled ? otpCode : undefined,
+      isMocked: isMockEnabled,
     };
   }
 
@@ -102,20 +132,37 @@ export class CustomersService {
       ? dto.identifier.toLowerCase().trim()
       : this.normalizePhone(dto.identifier);
 
-    // Verify code: accept mocked "123456" or any active matching OTP
-    const isMock = dto.code === '123456';
-    if (!isMock) {
+    const isMockAllowed =
+      dto.code === '123456' &&
+      process.env.NODE_ENV !== 'production' &&
+      process.env.ENABLE_MOCK_OTP !== 'false';
+
+    if (!isMockAllowed) {
       const activeOtp = await this.prisma.customerOtp.findFirst({
         where: {
           identifier: normalized,
-          code: dto.code,
           consumedAt: null,
           expiresAt: { gt: new Date() },
         },
+        orderBy: { createdAt: 'desc' },
       });
+
       if (!activeOtp) {
-        throw new UnauthorizedException('Invalid or expired OTP code. Use 123456 in demo mode.');
+        throw new UnauthorizedException('No active OTP found. Please request a new verification code.');
       }
+
+      if (activeOtp.attempts >= 5) {
+        throw new UnauthorizedException('Maximum verification attempts exceeded. Please request a new code.');
+      }
+
+      if (activeOtp.code !== dto.code) {
+        await this.prisma.customerOtp.update({
+          where: { id: activeOtp.id },
+          data: { attempts: { increment: 1 } },
+        });
+        throw new UnauthorizedException('Invalid verification code.');
+      }
+
       await this.prisma.customerOtp.update({
         where: { id: activeOtp.id },
         data: { consumedAt: new Date() },
@@ -316,6 +363,24 @@ export class CustomersService {
     });
   }
 
+  async getMerchantConsents(merchantId: string) {
+    return this.prisma.customerConsent.findMany({
+      where: { merchantId },
+      include: {
+        customer: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phoneNumber: true,
+          },
+        },
+        customerLocation: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   async revokeConsent(customerId: string, consentId: string) {
     const consent = await this.prisma.customerConsent.findFirst({
       where: { id: consentId, customerId },
@@ -436,7 +501,7 @@ export class CustomersService {
 
     // 3. Generate secure consent token
     const consentToken = `lm_cns_${crypto.randomBytes(16).toString('hex')}`;
-    const webUrl = process.env.WEB_URL || 'http://localhost:3000';
+    const webUrl = process.env.WEB_URL || 'http://localhost:9008';
     const consentUrl = `${webUrl}/lite/consent?token=${consentToken}`;
 
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7-day expiry
@@ -458,6 +523,12 @@ export class CustomersService {
     this.logger.log(
       `[B2B2C CONSENT INVITE] Generated token ${consentToken} for ${customer.phoneNumber}. Magic Consent Link: ${consentUrl}`,
     );
+
+    if (dto.customerEmail) {
+      this.resendEmailService
+        .sendConsentInviteEmail(dto.customerEmail, consentUrl, merchant.name)
+        .catch(() => {});
+    }
 
     return {
       success: true,
@@ -527,6 +598,18 @@ export class CustomersService {
         status: 'TRUSTED',
         version: 1,
         createdBy: 'CUSTOMER',
+        versions: {
+          create: {
+            versionNumber: 1,
+            latitude: targetLoc.latitude,
+            longitude: targetLoc.longitude,
+            landmarkText: targetLoc.landmarkText,
+            gateDescription: targetLoc.gateDescription,
+            unitPath: targetLoc.unitPath,
+            photoUrl: targetLoc.photoUrl,
+            changeSummary: 'Provisioned from verified customer consent',
+          },
+        },
       },
     });
 
@@ -675,6 +758,17 @@ export class CustomersService {
         status: 'TRUSTED',
         version: 1,
         createdBy: 'CUSTOMER',
+        versions: {
+          create: {
+            versionNumber: 1,
+            latitude,
+            longitude,
+            landmarkText,
+            gateDescription,
+            unitPath,
+            changeSummary: 'Provisioned from verified customer consent',
+          },
+        },
       },
     });
 

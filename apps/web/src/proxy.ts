@@ -102,7 +102,7 @@ export async function proxy(request: NextRequest) {
       process.env.JWT_SECRET ||
       (process.env.NODE_ENV === 'production'
         ? undefined
-        : 'landmaka_jwt_secret_dev_pilot_key_2026');
+        : 'landmaka_jwt_secret_pilot_key_2026');
     const result = await verifyToken(token, jwtSecret);
     if (result.valid && result.payload) {
       isAuthenticated = true;
@@ -110,7 +110,7 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  const isAdmin = role === 'ADMIN' || role === 'SUPERADMIN';
+  const isAdmin = role === 'SUPERADMIN' || role === 'ADMIN';
 
   // 2. Protect Admin Mission Control routes (/admin/*)
   if (pathname.startsWith('/admin')) {
@@ -120,7 +120,7 @@ export async function proxy(request: NextRequest) {
       return NextResponse.redirect(loginUrl);
     }
 
-    // Role check: Only ADMIN and SUPERADMIN can access /admin
+    // Role check: Only ADMIN / SUPERADMIN can access platform mission control (/admin)
     if (!isAdmin) {
       const dashboardUrl = new URL('/dashboard', request.url);
       dashboardUrl.searchParams.set('unauthorized', 'admin_only');

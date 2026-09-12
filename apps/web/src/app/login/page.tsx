@@ -49,26 +49,24 @@ function LoginForm() {
       }
 
       // Role-based redirection logic:
-      // ADMIN / SUPERADMIN -> /admin
-      // BUSINESS -> /dashboard
+      // SUPERADMIN or ADMIN -> /admin
+      // All Merchant / Business roles -> /dashboard
       const role = data.user.role?.toUpperCase();
+      const isAdmin = role === 'SUPERADMIN' || role === 'ADMIN';
       let destination = '/dashboard';
 
-      if (role === 'ADMIN' || role === 'SUPERADMIN') {
+      if (isAdmin) {
         destination =
           redirectParam && !redirectParam.includes('/login') ? redirectParam : '/admin';
       } else {
-        // Business role cannot access /admin
+        // Merchant roles cannot access /admin
         destination =
           redirectParam && !redirectParam.startsWith('/admin') && !redirectParam.includes('/login')
             ? redirectParam
             : '/dashboard';
       }
 
-      setTimeout(() => {
-        router.push(destination);
-        router.refresh();
-      }, 300);
+      window.location.href = destination;
     },
     onError: (err: any) => {
       const msg =

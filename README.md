@@ -13,8 +13,8 @@ TypeScript monorepo with Next.js web app and NestJS API.
 ## Structure
 
 ```
-apps/web   — @landmaka/web  (Next, :3000)
-apps/api   — @landmaka/api  (Nest, :3001, CORS → http://localhost:3000)
+apps/web   — @landmaka/web  (Next, :9008)
+apps/api   — @landmaka/api  (Nest, :9009, CORS → http://localhost:9008)
 packages/typescript-config — shared base/nextjs/nestjs tsconfigs
 turbo.json — build/lint/check-types/test/dev pipelines
 pnpm-workspace.yaml — apps/* + packages/*
@@ -38,5 +38,5 @@ pnpm exec turbo run build --filter=@landmaka/api
 
 ## Ports / env
 
-- Web: `http://localhost:3000`
-- API: `http://localhost:3001` (override with `PORT`, web URL with `WEB_URL`)
+- Web: `http://localhost:9008`
+- API: `http://localhost:9009` (override with `PORT`, web URL with `WEB_URL`)

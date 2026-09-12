@@ -51,8 +51,8 @@ export default function AdminLayout({
         return;
       }
 
-      if (role !== 'ADMIN' && role !== 'SUPERADMIN') {
-        router.replace('/dashboard?unauthorized=admin_only');
+      if (role !== 'SUPERADMIN') {
+        router.replace('/dashboard?unauthorized=superadmin_only');
         return;
       }
 

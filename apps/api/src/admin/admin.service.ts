@@ -244,12 +244,14 @@ export class AdminService {
           },
         },
       }),
-      this.prisma.invoice.findMany({
+      this.prisma.invoice.groupBy({
+        by: ['merchantId'],
         where: { status: 'PAID' },
-        select: { merchantId: true, amountNgn: true },
+        _sum: { amountNgn: true },
       }),
       this.prisma.user.findMany({
         where: { deletedAt: null },
+        distinct: ['merchantId'],
         orderBy: { createdAt: 'asc' },
         select: { merchantId: true, email: true, name: true },
       }),
@@ -257,7 +259,7 @@ export class AdminService {
 
     const spendMap = new Map<string, number>();
     for (const inv of paidInvoices) {
-      spendMap.set(inv.merchantId, (spendMap.get(inv.merchantId) || 0) + inv.amountNgn);
+      spendMap.set(inv.merchantId, inv._sum.amountNgn || 0);
     }
 
     const userMap = new Map<string, { email: string; name: string }>();
@@ -431,6 +433,7 @@ export class AdminService {
     const updated = await this.prisma.merchant.update({
       where: { id },
       data: {
+        status,
         profile: JSON.stringify(updatedProfile),
       },
     });
@@ -497,7 +500,10 @@ export class AdminService {
     }
 
     const currentProfile = parseProfile(merchant.profile);
-    const prevBalance = currentProfile.walletBalanceNgn || 0;
+    const prevBalance =
+      typeof merchant.walletBalanceNgn === 'number'
+        ? merchant.walletBalanceNgn
+        : currentProfile.walletBalanceNgn || 0;
     const newBalance = prevBalance + dto.amountNgn;
 
     const updatedProfile = {
@@ -508,6 +514,7 @@ export class AdminService {
     const updated = await this.prisma.merchant.update({
       where: { id },
       data: {
+        walletBalanceNgn: newBalance,
         profile: JSON.stringify(updatedProfile),
       },
     });

@@ -80,6 +80,6 @@ export class MerchantB2B2CController {
     description: 'Retrieves all active and historical customer consents granted to the merchant.',
   })
   async listConsents(@CurrentMerchant() merchant: Merchant) {
-    return this.customersService.getConsents(merchant.id);
+    return this.customersService.getMerchantConsents(merchant.id);
   }
 }

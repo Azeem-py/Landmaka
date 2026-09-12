@@ -55,13 +55,16 @@ export default function RouteOptimizerPage() {
     defaultValues: { originLatitude: 6.5954, originLongitude: 3.3431, originLabel: 'Fleet Dispatch Hub', roundTrip: false },
   });
 
-  // Dynamically populate route origin from merchant's active captured location
+  const hasInitializedOriginRef = React.useRef(false);
+
+  // Dynamically populate route origin once on initial mount from merchant's active captured location
   React.useEffect(() => {
-    if (availableLocations.length > 0) {
+    if (!hasInitializedOriginRef.current && availableLocations.length > 0) {
       const first = availableLocations[0];
       setValue('originLatitude', first.latitude);
       setValue('originLongitude', first.longitude);
       setValue('originLabel', first.landmarkText || 'Primary Fleet Hub');
+      hasInitializedOriginRef.current = true;
     }
   }, [availableLocations, setValue]);
 

@@ -131,4 +131,4 @@ Returns:
   }
 }
 ```
-You can also view this visually in the Landmaka Dashboard at `http://localhost:3000` under the **Pilot Score** tab.
+You can also view this visually in the Landmaka Dashboard at `http://localhost:9008` under the **Pilot Score** tab.

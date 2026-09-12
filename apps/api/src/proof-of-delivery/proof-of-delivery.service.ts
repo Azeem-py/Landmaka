@@ -1,13 +1,18 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { WebhooksService } from '../webhooks/webhooks.service.js';
 import type { CreateProofOfDeliveryDto } from './dto/create-proof-of-delivery.dto.js';
 import type { QueryProofOfDeliveryDto } from './dto/query-proof-of-delivery.dto.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 @Injectable()
 export class ProofOfDeliveryService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly webhooksService: WebhooksService,
+  ) {}
+
 
   async create(merchantId: string, dto: CreateProofOfDeliveryDto) {
     const {
@@ -87,6 +92,29 @@ export class ProofOfDeliveryService {
         },
       });
     });
+
+    // Automated Webhook Event Bus: notify merchant of certified delivery
+    this.webhooksService
+      .dispatch(merchantId, 'delivery.delivered', {
+        deliveryId: existingDelivery?.id || null,
+        trackingReference: proof.trackingReference,
+        status: 'DELIVERED',
+        recipientName: proof.recipientName,
+        landmarkText: proof.landmarkText,
+        gateDescription: proof.gateDescription,
+        latitude: proof.latitude,
+        longitude: proof.longitude,
+        geotag: proof.geotag,
+        podPhotoUrl: proof.podPhotoUrl,
+        otpVerified: proof.otpVerified,
+        verificationHash: proof.verificationHash,
+        statusCategory: proof.statusCategory,
+        riderName: proof.riderName,
+        riderVehicle: proof.riderVehicle,
+        callAttempts: proof.callAttempts,
+        completedAt: proof.createdAt,
+      })
+      .catch(() => {});
 
     return {
       success: true,

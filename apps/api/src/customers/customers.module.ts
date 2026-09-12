@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { CustomersService } from './customers.service.js';
+import { ResendEmailService } from './resend-email.service.js';
 import { CustomersController } from './customers.controller.js';
 import { MerchantB2B2CController } from './merchant-b2b2c.controller.js';
 import { CustomerJwtGuard } from './guards/customer-jwt.guard.js';
@@ -36,7 +37,8 @@ if (
     }),
   ],
   controllers: [CustomersController, MerchantB2B2CController],
-  providers: [CustomersService, CustomerJwtGuard],
-  exports: [CustomersService, CustomerJwtGuard],
+  providers: [CustomersService, CustomerJwtGuard, ResendEmailService],
+  exports: [CustomersService, CustomerJwtGuard, ResendEmailService],
 })
 export class CustomersModule {}
+

@@ -96,7 +96,7 @@ async function bootstrap() {
 
   // CORS
   app.enableCors({
-    origin: process.env.WEB_URL ?? 'http://localhost:3000',
+    origin: process.env.WEB_URL ?? 'http://localhost:9008',
     credentials: true,
   });
 
@@ -121,7 +121,7 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api/docs', app, document);
 
-  const port = process.env.PORT ?? 3001;
+  const port = process.env.PORT ?? 9009;
   await app.listen(port);
   console.log(`Landmaka API running on http://localhost:${port}`);
   console.log(`Swagger documentation available at http://localhost:${port}/api/docs`);

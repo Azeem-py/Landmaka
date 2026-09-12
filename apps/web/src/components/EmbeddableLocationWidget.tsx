@@ -23,7 +23,7 @@ interface EmbeddableLocationWidgetProps {
 
 export default function EmbeddableLocationWidget({
   apiKey,
-  apiUrl = 'http://localhost:3001',
+  apiUrl = 'http://localhost:9009',
   onCaptured,
 }: EmbeddableLocationWidgetProps) {
   const [activeMode, setActiveMode] = useState<'b2b2c' | 'manual'>('b2b2c');
